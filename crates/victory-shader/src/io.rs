@@ -40,7 +40,7 @@ use crate::resource::Site;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     VertexId,
-    PrimitiveId,1920X1080
+    PrimitiveId,
     InstanceId,
     /// A vertex attribute the fetch shader loads.
     Attribute {
