@@ -584,6 +584,14 @@ to check memory on systems with 32 GB of RAM or GPUs with 8 GB of VRAM.
 - [docs/crash-addresses.md](docs/crash-addresses.md): the stops seen most often,
   by their address in `crashes.log`, with what is known of each.
 
+  🙏✨ A quick thank you ✨🙏
+
+Just wanted to take a second to thank everyone in this community for all the support, testing, and patience while this build came together 🎮🔥
+
+I'm from Puerto Rico 🇵🇷, and seeing people from all over jump in, report bugs, and help push this thing forward has meant a lot. This wouldn't be where it is without you all.
+
+More coming soon 👀 — appreciate every single one of you 💙
+
 ## Credits
 
 A tree of other people's work with a little on top; the history is kept.
