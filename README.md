@@ -1,4 +1,4 @@
-# VIctory on NVIDIA
+VIctory on NVIDIA
 
 Reporting a problem? Please attach both logs from the run that went wrong. Without them we can only guess. Paste %LOCALAPPDATA% into the address bar of File Explorer for the default paths below. With VICTORY_HOME set, look for logs there. victory.exe config shows the active data_dir for crash logs.
 
