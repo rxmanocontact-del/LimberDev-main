@@ -45,14 +45,12 @@ pub(super) const fn glyph(c: u8) -> [u8; 7] {
         b'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
         b'.' => [0, 0, 0, 0, 0, 0b01100, 0b01100],
         b'/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
-        b'%' => [0b11000, 0b11001, 0b00010, 0b00100, 0b01000, 0b10011, 0b00011],
         b'-' => [0, 0, 0, 0b11111, 0, 0, 0],
         // For the settings menu (menu.rs).
         b'>' => [0b01000, 0b00100, 0b00010, 0b00001, 0b00010, 0b00100, 0b01000],
         b'<' => [0b00010, 0b00100, 0b01000, 0b10000, 0b01000, 0b00100, 0b00010],
         b'*' => [0, 0b00100, 0b10101, 0b01110, 0b10101, 0b00100, 0],
         b':' => [0, 0b01100, 0b01100, 0, 0b01100, 0b01100, 0],
-        b'%' => [0b11001, 0b11010, 0b00010, 0b00100, 0b01000, 0b01011, 0b10011],
         b'_' => [0, 0, 0, 0, 0, 0, 0b11111],
         b'=' => [0, 0, 0b11111, 0, 0b11111, 0, 0],
         b'(' => [0b00010, 0b00100, 0b01000, 0b01000, 0b01000, 0b00100, 0b00010],
@@ -66,15 +64,21 @@ pub(super) const fn glyph(c: u8) -> [u8; 7] {
     }
 }
 
-/// The bytes of a black and a white pixel of a swap chain's format.
+/// The bytes of the background and the text pixel of a swap chain's format, for the
+/// panel (F3) and the settings menu (F1): a deep violet box (sRGB 24, 20, 36) and warm
+/// white text (255, 248, 245), the palette of the HUD by Belo as SmokinDoinksInAmish
+/// carries it (its `host/panel.rs`). Ten-bit formats keep their alpha bits (0b11);
+/// half floats are the colours in linear light (scRGB), 1.0 for alpha.
 pub(super) fn colours(format: DXGI_FORMAT) -> Option<[&'static [u8]; 2]> {
     Some(match format {
-        DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_B8G8R8A8_UNORM => [&[0, 0, 0, 0xFF], &[0xFF; 4]],
-        DXGI_FORMAT_R10G10B10A2_UNORM => [&[0, 0, 0, 0xC0], &[0xFF; 4]],
-        // Halves of 0 and 1.
+        DXGI_FORMAT_R8G8B8A8_UNORM => [&[0x18, 0x14, 0x24, 0xFF], &[0xFF, 0xF8, 0xF5, 0xFF]],
+        DXGI_FORMAT_B8G8R8A8_UNORM => [&[0x24, 0x14, 0x18, 0xFF], &[0xF5, 0xF8, 0xFF, 0xFF]],
+        // 96, 80, 144 and 1023, 996, 984 of 1023.
+        DXGI_FORMAT_R10G10B10A2_UNORM => [&[0x60, 0x40, 0x01, 0xC9], &[0xFF, 0x8F, 0x7F, 0xFD]],
+        // Halves of 0.0091, 0.0070, 0.0176, 1 and 1, 0.9387, 0.9131, 1.
         DXGI_FORMAT_R16G16B16A16_FLOAT => [
-            &[0, 0, 0, 0, 0, 0, 0, 0x3C],
-            &[0, 0x3C, 0, 0x3C, 0, 0x3C, 0, 0x3C],
+            &[0xAD, 0x20, 0x2A, 0x1F, 0x84, 0x24, 0x00, 0x3C],
+            &[0x00, 0x3C, 0x82, 0x3B, 0x4E, 0x3B, 0x00, 0x3C],
         ],
         _ => return None,
     })

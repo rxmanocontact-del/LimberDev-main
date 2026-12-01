@@ -487,8 +487,10 @@ impl Player {
             .iter()
             .filter(|c| {
                 !c.works()
-                    && !c.is_barrier()
-                    && !matches!(c, Cmd::BeginQuery { .. } | Cmd::EndQuery { .. })
+                    && !matches!(
+                        c,
+                        Cmd::Barriers { .. } | Cmd::BeginQuery { .. } | Cmd::EndQuery { .. }
+                    )
             })
             .cloned()
             .collect();

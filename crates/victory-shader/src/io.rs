@@ -206,7 +206,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
             // A pixel shader exports no parameters; `[]` never reaches `Unread`.
             let loaded = ps_vgprs(*input_addr)
                 .into_iter()
-                .map(|(r, i)| (Reg::V(u16::from(r)), i))
+                .map(|(r, i)| (Reg::V(r), i))
                 .collect();
             (loaded, &inputs[..], &[][..])
         }
@@ -222,7 +222,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
                         row: i.row,
                         channel,
                     };
-                    loaded.push((Reg::V(u16::from(i.vgpr + channel)), input));
+                    loaded.push((Reg::V(i.vgpr + channel), input));
                 }
             }
             (loaded, &[][..], &outputs[..])
@@ -232,7 +232,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
         (StageIo::Cs(cs), HwStage::Cs) => {
             let (ids, info) = cs.system_sgprs();
             let mut loaded: Vec<(Reg, Input)> = (0..cs.thread_id_vgprs())
-                .map(|c| (Reg::V(u16::from(c)), Input::ThreadIdInGroup(c)))
+                .map(|c| (Reg::V(c), Input::ThreadIdInGroup(c)))
                 .collect();
             for (c, s) in ids.into_iter().enumerate() {
                 if let Some(s) = s {
@@ -288,7 +288,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
             let per_lane = p.blocks.iter().flat_map(|b| &b.insts).find(|i| {
                 i.read(Reg::V(5)).is_some_and(|v| group.contains(&v))
                     && i.name() != "v_readfirstlane_b32"
-                    && (i.write(Reg::V(6)).is_none() || operand_reads(p, i).contains(&Reg::V(5)))
+                    && (i.write(Reg::V(5)).is_none() || operand_reads(p, i).contains(&Reg::V(5)))
             });
             if let Some(i) = per_lane {
                 return Err(unsupported(
@@ -413,7 +413,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
                             _ => None,
                         };
                         let interp = halves
-                            .pair(&v.src[0], read(2), read(6), &barycentric)
+                            .pair(&v.src[0], read(2), read(1), &barycentric)
                             .map_err(|what| unsupported(at, what))?;
                         push_pair(&mut io, site, interp, attribute);
                     }
@@ -430,7 +430,7 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
                         t @ 0..=7 => Target::Color(t),
                         8 => Target::Depth,
                         9 => Target::Null,
-                        t @ 12..=16 => Target::Position(t - 13),
+                        t @ 12..=16 => Target::Position(t - 12),
                         20 => Target::Primitive,
                         32 if params.is_empty() => Target::Unread,
                         t @ 32..=63 => {
@@ -592,7 +592,7 @@ impl Halves<'_> {
             &mut first,
         )?;
         let mut kind = match barycentric(j) {
-            Some((kind, 5)) => Some(kind),
+            Some((kind, 1)) => Some(kind),
             _ => None,
         };
         for &(b, i) in &first {
@@ -659,7 +659,7 @@ mod tests {
 
     fn program(words: &[u32]) -> Program {
         let code: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        crate::ir::build(&code, false, 236).unwrap()
+        crate::ir::build(&code, false, 256).unwrap()
     }
 
     fn pixel(inputs: Vec<PsInput>, input_addr: u32) -> NativeProgram {
