@@ -36,6 +36,7 @@ use std::sync::OnceLock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Swizzle(pub u32);
 
+<<<<<<< HEAD
 /// The swizzle mode in a console texture layout value: 0x100 plus the mode,
 /// with a bank rotation in bits 12 to 15 (render targets only: it moves
 /// where slices start when bound for rendering, not how they are read, so
@@ -45,6 +46,8 @@ pub fn layout_mode(layout: u32) -> Option<u32> {
     (layout & !0xf11f == 0 && layout & 0x100 != 0).then_some(layout & 0x1f)
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 impl Swizzle {
     pub const LINEAR: Swizzle = Swizzle(0);
     pub const SW_256B_S: Swizzle = Swizzle(1);
@@ -301,7 +304,14 @@ impl Layout {
             && d.samples.is_power_of_two()
             && d.samples <= 8
             && (d.samples == 1
+<<<<<<< HEAD
                 || (d.dimension == Dimension::Tex2d && d.mips == 1 && d.swizzle != Swizzle::LINEAR))
+=======
+                || (d.block == 1
+                    && d.dimension == Dimension::Tex2d
+                    && d.mips == 1
+                    && d.swizzle != Swizzle::LINEAR))
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             && (d.dimension != Dimension::Tex1d || d.height == 1)
             && (d.dimension != Dimension::Tex3d
                 || matches!(d.swizzle.0, 0 | 5 | 9 | 17 | 21 | 24..=27));
@@ -321,7 +331,11 @@ impl Layout {
         let bpe = u64::from(d.element_bytes);
         let align = 256 / d.element_bytes;
         let three_d = d.dimension == Dimension::Tex3d;
+<<<<<<< HEAD
         let mut mips = vec![];
+=======
+        let mut mips = Vec::with_capacity(d.mips as usize);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut offset = 0;
         for i in (0..d.mips).rev() {
             let h = padded_dim(d.height, i, d.block);
@@ -429,7 +443,11 @@ impl Layout {
                 fixed[0] /= b[0] / BLOCK_256_2D[2][0];
                 fixed[1] /= b[1] / BLOCK_256_2D[2][1];
             }
+<<<<<<< HEAD
             let mut sizes = vec![];
+=======
+            let mut sizes = [0u64; MAX_MIPS as usize];
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             for i in 0..d.mips {
                 let (w, h) = padded(i);
                 if w <= fixed[0] && h <= fixed[1] && d.mips - i <= max_in_tail {
@@ -442,7 +460,11 @@ impl Layout {
                 let depth = mip_depth(i).next_multiple_of(block[2]);
                 let one = u64::from(pitch) * u64::from(rows) * bpe;
                 slice_size += one;
+<<<<<<< HEAD
                 sizes.push(one * u64::from(block[2]));
+=======
+                sizes[i as usize] = one * u64::from(block[2]);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 mips.push(Mip {
                     width: width(i),
                     height: height(i),
@@ -825,8 +847,13 @@ pub struct Format {
     pub stencil: bool,
 }
 
+<<<<<<< HEAD
 /// By DXGI format number (and the console's own 189 to 191). `None` for
 /// 96-bit, 1-bit, packed 4:2:2 and video formats.
+=======
+/// By DXGI format number. `None` for 96-bit, 1-bit, packed 4:2:2 and video
+/// formats.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 ///
 /// shortcut: those formats have no layout here; add them when a title uses
 /// one.
@@ -943,6 +970,7 @@ impl Texture {
 mod tests {
     use super::*;
 
+<<<<<<< HEAD
     /// Layout values: 0x100 plus the mode, a bank rotation in bits 12 to 15
     /// left out; anything else is not a mode.
     #[test]
@@ -958,6 +986,8 @@ mod tests {
         assert_eq!(format(190).map(|f| f.bytes), Some(1));
     }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn desc(w: u32, h: u32, mips: u32, bpe: u32, swizzle: Swizzle) -> Desc {
         Desc {
             dimension: Dimension::Tex2d,
@@ -973,6 +1003,131 @@ mod tests {
     }
 
     #[test]
+<<<<<<< HEAD
+=======
+    fn linear_mips_keep_smallest_first_offsets() {
+        let l = Layout::new(&desc(257, 3, 5, 4, Swizzle::LINEAR)).unwrap();
+        let footprints: Vec<_> = l.mips.iter().map(|m| (m.pitch, m.rows, m.offset)).collect();
+        assert_eq!(
+            footprints,
+            [
+                (320, 3, 2560),
+                (192, 2, 1024),
+                (128, 1, 512),
+                (64, 1, 256),
+                (64, 1, 0)
+            ]
+        );
+        assert_eq!((l.first_tail_mip, l.size, l.alignment), (5, 6400, 256));
+    }
+
+    #[test]
+    fn tiled_standard_mips_fill_the_validated_limit() {
+        // Microtiles have no mip tail, so all sixteen scratch slots are used.
+        let d = desc(MAX_EXTENT, 1, MAX_MIPS, 4, Swizzle::SW_256B_S);
+        let l = Layout::new(&d).unwrap();
+        let offsets: Vec<_> = l.mips.iter().map(|m| m.offset).collect();
+        assert_eq!(
+            offsets,
+            [
+                525_056, 262_912, 131_840, 66_304, 33_536, 17_152, 8_960, 4_864, 2_816, 1_792,
+                1_280, 1_024, 768, 512, 256, 0,
+            ]
+        );
+        assert_eq!(
+            (l.first_tail_mip, l.size, l.alignment),
+            (MAX_MIPS, 1_049_344, 256)
+        );
+        for mips in [0, MAX_MIPS + 1] {
+            assert_eq!(Layout::new(&Desc { mips, ..d }), Err(Error::Invalid));
+        }
+    }
+
+    #[test]
+    fn tiled_tail_only_mips_keep_their_offsets() {
+        let l = Layout::new(&desc(4, 4, 2, 4, Swizzle::SW_64KB_S)).unwrap();
+        let offsets: Vec<_> = l
+            .mips
+            .iter()
+            .map(|m| (m.offset, m.tail.unwrap().offset))
+            .collect();
+        assert_eq!(offsets, [(0, 32768), (0, 16384)]);
+        assert_eq!((l.first_tail_mip, l.size, l.alignment), (0, 65536, 65536));
+    }
+
+    const RGBA8_TEXTURE: TextureDesc = TextureDesc {
+        dimension: Dimension::Tex2d,
+        width: 4,
+        height: 4,
+        depth_or_array: 1,
+        mips: 1,
+        format: 28, // R8G8B8A8_UNORM
+        samples: 1,
+        swizzle: Swizzle::SW_4KB_S,
+    };
+
+    #[test]
+    fn bc_formats_accept_single_sample_layouts() {
+        for format in (70..=84).chain(94..=99) {
+            let desc = TextureDesc {
+                format,
+                ..RGBA8_TEXTURE
+            };
+            assert!(Texture::new(&desc).is_ok(), "DXGI format {format}");
+        }
+    }
+
+    #[test]
+    fn bc_formats_reject_multisampled_layouts() {
+        // DXGI BC1 through BC5, then BC6H and BC7.
+        for format in (70..=84).chain(94..=99) {
+            for samples in [2, 4, 8] {
+                let desc = TextureDesc {
+                    format,
+                    samples,
+                    swizzle: Swizzle::SW_64KB_R_X,
+                    ..RGBA8_TEXTURE
+                };
+                assert_eq!(
+                    Texture::new(&desc),
+                    Err(Error::Invalid),
+                    "DXGI format {format} with {samples} samples"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn uncompressed_formats_keep_multisample_layout_rules() {
+        let color = TextureDesc {
+            samples: 4,
+            swizzle: Swizzle::SW_64KB_R_X,
+            ..RGBA8_TEXTURE
+        };
+        assert!(Texture::new(&color).is_ok());
+
+        let packed = TextureDesc {
+            format: 24, // R10G10B10A2_UNORM
+            ..color
+        };
+        assert!(Texture::new(&packed).is_ok());
+
+        let depth = TextureDesc {
+            format: 40, // D32_FLOAT
+            swizzle: Swizzle::SW_64KB_Z_X,
+            ..color
+        };
+        assert!(Texture::new(&depth).is_ok());
+
+        let linear = TextureDesc {
+            swizzle: Swizzle::LINEAR,
+            ..color
+        };
+        assert_eq!(Texture::new(&linear), Err(Error::Invalid));
+    }
+
+    #[test]
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn linear_layouts_require_one_sample() {
         let linear = desc(256, 256, 1, 4, Swizzle::LINEAR);
         let single = Layout::new(&linear).unwrap();
@@ -992,6 +1147,23 @@ mod tests {
         }
     }
 
+<<<<<<< HEAD
+=======
+    #[test]
+    fn console_formats_have_layouts() {
+        for (dxgi, bytes) in [(189, 4), (190, 1), (191, 4)] {
+            assert_eq!(
+                format(dxgi),
+                Some(Format {
+                    bytes,
+                    block: 1,
+                    stencil: false
+                })
+            );
+        }
+    }
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Sizes past the hardware's 16384 texels per side are refused instead
     /// of overflowing the size arithmetic (found by random-input testing).
     #[test]

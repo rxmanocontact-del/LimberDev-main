@@ -26,10 +26,13 @@ use windows::Win32::Graphics::Direct3D12::*;
 
 use crate::object::This;
 
+<<<<<<< HEAD
 /// The way of 11:55, on the streaming path of that build
 /// (`crate::soft::streaming_1155`, the table of streamed pages off).
 mod legacy;
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The kinds copied back: (width, height, format).
 fn kinds() -> &'static [(u64, u32, u32)] {
     static KINDS: OnceLock<Vec<(u64, u32, u32)>> = OnceLock::new();
@@ -57,6 +60,7 @@ fn kinds() -> &'static [(u64, u32, u32)] {
 /// Whether title texture `resource` is of a kind copied back.
 pub(crate) fn wanted(resource: This) -> bool {
     let kinds = kinds();
+<<<<<<< HEAD
     if kinds.is_empty() || !crate::resource::texture_kind(resource).is_some_and(|k| kinds.contains(&k)) {
         return false;
     }
@@ -70,6 +74,10 @@ pub(crate) fn wanted(resource: This) -> bool {
         return false;
     }
     true
+=======
+    !kinds.is_empty()
+        && crate::resource::texture_kind(resource).is_some_and(|k| kinds.contains(&k))
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// An outstanding write to a specific allocation. Mapping and resource
@@ -81,6 +89,7 @@ struct Ticket {
     valid: AtomicBool,
 }
 
+<<<<<<< HEAD
 /// The tickets alive and valid, by where their memory starts (and a number
 /// of their own), with the longest span any of them had.
 ///
@@ -123,10 +132,21 @@ fn track_by_at(owner: usize, at: usize, end: usize) -> Arc<Ticket> {
     let id = tickets.next;
     tickets.longest = tickets.longest.max(end.saturating_sub(at));
     tickets.by_at.insert((at, id), Arc::downgrade(&ticket));
+=======
+static TICKETS: Mutex<Vec<Weak<Ticket>>> = Mutex::new(Vec::new());
+static TRACKING: AtomicBool = AtomicBool::new(false);
+
+fn track(owner: usize, at: usize, end: usize) -> Arc<Ticket> {
+    let ticket = Arc::new(Ticket { owner, at, end, valid: AtomicBool::new(true) });
+    let mut tickets = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
+    tickets.retain(|weak| weak.strong_count() != 0);
+    tickets.push(Arc::downgrade(&ticket));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     TRACKING.store(true, Ordering::Relaxed);
     ticket
 }
 
+<<<<<<< HEAD
 /// Makes invalid the tickets in `keys` (by [`Tickets::by_at`]) that `matches`
 /// says, and takes them and the dead ones out.
 fn invalidate_in(tickets: &mut Tickets, keys: Vec<(usize, u64)>, matches: impl Fn(&Ticket) -> bool) {
@@ -198,6 +218,34 @@ fn remapped_by_at(at: usize, len: usize) {
 /// ([`Target::new`]), since the start.
 pub(crate) static AMID_CHANGE: AtomicU64 = AtomicU64::new(0);
 
+=======
+fn invalidate(matches: impl Fn(&Ticket) -> bool) {
+    if !TRACKING.load(Ordering::Relaxed) {
+        return;
+    }
+    TICKETS.lock().unwrap_or_else(|e| e.into_inner()).retain(|weak| {
+        let Some(ticket) = weak.upgrade() else { return false };
+        if matches(&ticket) {
+            ticket.valid.store(false, Ordering::Release);
+        }
+        true
+    });
+}
+
+pub(crate) fn released(owner: usize) {
+    invalidate(|ticket| ticket.owner == owner);
+}
+
+pub(crate) fn replaced(at: usize) {
+    invalidate(|ticket| ticket.at == at);
+}
+
+pub(crate) fn remapped(at: usize, len: usize) {
+    let end = at.saturating_add(len);
+    invalidate(|ticket| at < ticket.end && ticket.at < end);
+}
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub(crate) struct Target {
     pub(crate) copy: Arc<crate::resource::HostTexture>,
     layout: victory_formats::texture::Layout,
@@ -208,6 +256,7 @@ impl Target {
     pub(crate) fn new(resource: This) -> Option<Self> {
         // Keep the host copy independently of the title's resource lifetime.
         let copy = crate::resource::host_copy(resource)?;
+<<<<<<< HEAD
         // On the streaming path of 11:55 (`legacy`): the change of mapping
         // under way is waited for, and held while the ticket is taken.
         if crate::soft::streaming_1155() {
@@ -245,6 +294,12 @@ impl Target {
         if reading.is_none() && (changes % 2 == 1 || crate::watch::changes() != changes) {
             AMID_CHANGE.fetch_add(1, Ordering::Relaxed);
         }
+=======
+        let _mapping = crate::watch::title_memory_reading();
+        let (layout, at, size) = crate::resource::title_texture(resource)?;
+        let end = at.checked_add(size).filter(|&end| at != 0 && end > at)?;
+        let ticket = track(resource as usize, at, end);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         Some(Self { copy, layout, ticket })
     }
 
@@ -253,7 +308,11 @@ impl Target {
 
 /// The readback resources and the allocation the pixels belong to.
 pub(crate) struct Back {
+<<<<<<< HEAD
     buffer: crate::host::ReadBack,
+=======
+    buffer: ID3D12Resource,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
     rows: Vec<u32>,
     mips: u32,
@@ -304,12 +363,20 @@ pub(crate) fn record(list: &ID3D12GraphicsCommandList, target: Target) -> Option
             .checked_mul(u64::from(format.Depth))?;
         total = total.max(footprint.Offset.checked_add(pitched)?);
     }
+<<<<<<< HEAD
     let buffer = host.read_back_pooled(total)?;
     let into: &ID3D12Resource = &buffer;
     for (i, footprint) in footprints.iter().enumerate() {
         let to = D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: a borrowed pointer the location never releases.
             pResource: unsafe { std::mem::transmute_copy(into) },
+=======
+    let buffer = host.read_back_buffer(total)?;
+    for (i, footprint) in footprints.iter().enumerate() {
+        let to = D3D12_TEXTURE_COPY_LOCATION {
+            // SAFETY: a borrowed pointer the location never releases.
+            pResource: unsafe { std::mem::transmute_copy(&buffer) },
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
             Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: *footprint },
         };
@@ -325,6 +392,7 @@ pub(crate) fn record(list: &ID3D12GraphicsCommandList, target: Target) -> Option
     Some(Back { buffer, footprints, rows, mips, layout: target.layout, ticket: target.ticket })
 }
 
+<<<<<<< HEAD
 /// What a texture copied back needs to be tiled into title memory, taken out
 /// of the read-back buffer.
 struct Landing {
@@ -567,6 +635,60 @@ fn land_now(tiled: &Tiled, _mapping: crate::watch::Reading) {
     }
 }
 
+=======
+/// Once the list has run, tile its texels back into the same title allocation.
+pub(crate) fn land(back: &Back) {
+    static COPIED: AtomicU64 = AtomicU64::new(0);
+    static STALE: AtomicU64 = AtomicU64::new(0);
+    let _mapping = crate::watch::title_memory_reading();
+    let _ticket_guard = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
+    if !back.ticket.valid.load(Ordering::Acquire) {
+        let skipped = STALE.fetch_add(1, Ordering::Relaxed) + 1;
+        if skipped.is_power_of_two() {
+            tracing::info!(skipped, "skipping texture readbacks whose title allocation changed");
+        }
+        return;
+    }
+    let (at, end) = back.range();
+    let size = end - at;
+    let mut tiled = vec![0u8; size];
+    // Keep title bytes the subresources do not cover.
+    if !crate::host::read_into(at as *const u8, &mut tiled) {
+        return;
+    }
+    let mut data = std::ptr::null_mut();
+    // SAFETY: our read-back buffer, written by the list that has run.
+    unsafe {
+        if back.buffer.Map(0, None, Some(&mut data)).is_err() || data.is_null() {
+            return;
+        }
+    }
+    for (i, (footprint, &rows)) in back.footprints.iter().zip(&back.rows).enumerate() {
+        let (mip, slice) = (i as u32 % back.mips, i as u32 / back.mips);
+        let f = footprint.Footprint;
+        let pitch = f.RowPitch as usize;
+        let len = pitch * rows as usize * f.Depth as usize;
+        // SAFETY: the subresource's part of the mapped buffer.
+        let linear = unsafe { std::slice::from_raw_parts(data.cast::<u8>().add(footprint.Offset as usize), len) };
+        if let Err(e) = back.layout.tile(&mut tiled, mip, slice, linear, pitch, pitch * rows as usize) {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| tracing::warn!(?e, mip, slice, "a texture copied back could not be tiled"));
+            // SAFETY: mapped above.
+            unsafe { back.buffer.Unmap(0, None) };
+            return;
+        }
+    }
+    // SAFETY: mapped above.
+    unsafe { back.buffer.Unmap(0, None) };
+    crate::host::copy_mapped(at as *mut u8, tiled.as_ptr(), size, true);
+    let copied = COPIED.fetch_add(1, Ordering::Relaxed) + 1;
+    if copied == 1 || copied.is_multiple_of(128) {
+        tracing::info!(copied, bytes = size, "texture readback landed");
+    }
+}
+
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,6 +710,7 @@ mod tests {
         assert!(!far.valid.load(Ordering::Acquire));
         assert!(track(94, 0x2000, 0x3000).valid.load(Ordering::Acquire));
     }
+<<<<<<< HEAD
 
     /// A change in the middle of a long texture's memory, far past where it
     /// starts, finds it; tickets made invalid or dropped leave the index.
@@ -605,4 +728,6 @@ mod tests {
         remapped_by_at(0x95_0000, 0x1000);
         assert!(TICKETS.lock().unwrap().by_at.range((0x95_0000, 0)..=(0x95_0000, u64::MAX)).next().is_none());
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

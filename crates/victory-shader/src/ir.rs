@@ -298,7 +298,11 @@ fn unspill(
     // per instruction the scalar codes it writes.
     let mut stores = [false; 256];
     let mut other: [Option<usize>; 256] = [None; 256]; // the last such use
+<<<<<<< HEAD
     let mut used = [false; 128];
+=======
+    let mut used = [false; 256];
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let mut parks: Vec<Option<(bool, u8, u8, u32)>> = Vec::with_capacity(list.len());
     let mut written: Vec<Vec<u8>> = Vec::with_capacity(list.len());
     let mut read: Vec<Vec<u8>> = Vec::with_capacity(list.len());
@@ -729,6 +733,7 @@ pub(crate) fn thread_edges(
 /// only when no lane of the wave is left; scalar code has no effects. The
 /// body is then code every lane runs, which a console wave run as two host
 /// waves needs for the barriers of its exchanges and LDS accesses.
+<<<<<<< HEAD
 /// A program too long for the branch to reach its end has the other form of the same
 /// early-out: `s_cbranch_execnz` over a far jump to that end, which is left out as well.
 /// `None` if the program has no such branch.
@@ -739,6 +744,23 @@ pub(crate) fn without_early_outs(p: &Program) -> Option<Program> {
         if let Some(next) = early_out_continuation(p, b) {
             block.insts.pop();
             block.exit = Exit::Jump(next);
+=======
+/// `None` if the program has no such branch.
+pub(crate) fn without_early_outs(p: &Program) -> Option<Program> {
+    let ends = |b: usize| {
+        p.blocks[b].exit == Exit::End
+            && p.blocks[b].insts.iter().all(|i| matches!(i.fields, crate::gfx10::Fields::Sopp { .. }))
+    };
+    let mut blocks = p.blocks.clone();
+    let mut any = false;
+    for block in &mut blocks {
+        let Exit::Branch { taken, not_taken } = block.exit else {
+            continue;
+        };
+        if ends(taken) && block.insts.last().is_some_and(|i| i.name() == "s_cbranch_execz") {
+            block.insts.pop();
+            block.exit = Exit::Jump(not_taken);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             any = true;
         }
     }
@@ -753,6 +775,7 @@ pub(crate) fn without_early_outs(p: &Program) -> Option<Program> {
     Some(rename(blocks, p.wave64, p.vgprs))
 }
 
+<<<<<<< HEAD
 /// Whether block `b` only ends the program.
 fn ends_program(p: &Program, b: usize) -> bool {
     p.blocks[b].exit == Exit::End
@@ -786,6 +809,8 @@ fn early_out_continuation(p: &Program, b: usize) -> Option<usize> {
     }
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// As [`without_early_outs`], and also without the branches that only skip a
 /// region when no lane is left for it: an `s_cbranch_execz` whose target is
 /// where the skipped code ends up anyway (`if (c) { ... }` with nothing
@@ -800,15 +825,28 @@ fn early_out_continuation(p: &Program, b: usize) -> Option<usize> {
 ///
 /// `deep` looks closer at what the code after the branch can see. A scalar the region moves
 /// away and back (the compiler parks scalars in VGPR lanes around a branch and takes them
+<<<<<<< HEAD
 /// back before the join, `unspill`) is the value it copies, and so is a scalar phi whose
 /// arguments all come to one value (a join of branches that left it alone); a join nothing
 /// reads shows no one the difference (a restore of EXEC that the next one overwrites reads
 /// nothing); and the join may have other ways in (an inner branch that ends together with an
 /// outer one).
+=======
+/// back before the join, `unspill`) is the value it copies; a join nothing reads shows no
+/// one the difference (a restore of EXEC that the next one overwrites reads nothing); and
+/// the join may have other ways in (an inner branch that ends together with an outer one).
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// That leaves out most of the skips of the title's large lighting programs, whose bodies
 /// are then code every lane runs.
 pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
     let n = p.blocks.len();
+<<<<<<< HEAD
+=======
+    let ends = |b: usize| {
+        p.blocks[b].exit == Exit::End
+            && p.blocks[b].insts.iter().all(|i| matches!(i.fields, crate::gfx10::Fields::Sopp { .. }))
+    };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // Scalars moved from register to register (a scalar the compiler parked in a VGPR lane
     // comes back by such a move, `unspill`) are the value they copy.
     let mut copy: std::collections::HashMap<Value, Value> = Default::default();
@@ -857,10 +895,175 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
             }
         }
     }
+<<<<<<< HEAD
     if deep {
         copy_through_phis(p, &mut copy);
     }
     let root = |v: Value| if deep { follow(&copy, v) } else { v };
+=======
+    let root = |mut v: Value| {
+        while deep && let Some(&c) = copy.get(&v) {
+            v = c;
+        }
+        v
+    };
+    // Whether the region a skip of `b` leaves out (`inside`, from `first` to `target`) holds a
+    // loop that never ends once no lane of the wave is left in it. The console never runs the
+    // region so; without the skip the lanes do, and a loop that finds its end in a block
+    // behind an inner `s_cbranch_execz` (the compare's SCC; on the way around that block SCC is
+    // the inner mask operation's "no lane") turns for ever. The lowering's bound on a loop's
+    // turns then ends the program before what follows the region. Such a skip stays: taken
+    // wave-wide ([`crate::emit`]'s `widen`) it is the console's.
+    // Seen in `water_shading:CS_TransmissionVolumetrics_Tiled` (the game, build 1.0.2.1, capture
+    // water4, RTX 4070 SUPER): the skip at 0x2da8 around the loop at 0x2e60, which writes the
+    // slices up to the tile's farthest and compares its counter behind the skip at 0x2e6c. A
+    // tile none of whose lanes took the long path ended at the bound and its 64 pixels got no
+    // output: 59 of 3,364 water tiles in one frame, most along the horizon, other ones each
+    // frame (dark tiles that flicker).
+    // Followed here: what is known with EXEC empty where the region starts (masks saved from
+    // it and narrowed from it are empty, SCC of such a narrowing is clear), along the branches
+    // that decides; a chain of decided branches that comes back to where it was, knowing the
+    // same, never ends.
+    let stalls = |b: usize, target: usize, first: usize, inside: &[bool]| -> bool {
+        use std::collections::{BTreeMap, BTreeSet};
+        // (dwords known to hold no lane, SCC values known)
+        type Facts = (BTreeSet<Value>, BTreeMap<Value, bool>);
+        // (block, the block come from, what is known on the way in)
+        type State = (usize, usize, Facts);
+        let exec = |r: &(Reg, Value)| matches!(r.0, Reg::S(c) if c == EXEC || c == EXEC + 1);
+        let none_left = |inst: &Inst, facts: &Facts| {
+            let mut dwords = inst.reads.iter().filter(|r| exec(r)).peekable();
+            dwords.peek().is_some() && dwords.all(|r| facts.0.contains(&r.1))
+        };
+        let Some(branch) = p.blocks[b].insts.last() else {
+            return false;
+        };
+        let mut facts: Facts = Default::default();
+        facts.0.extend(branch.reads.iter().filter(|r| exec(r)).map(|r| r.1));
+        if facts.0.is_empty() {
+            return false;
+        }
+        // The states after (block, from, facts): one if the block's exit is decided (none if
+        // it leaves the region), else each way on.
+        let step = |(x, from, mut facts): State| -> (bool, Vec<State>) {
+            let block = &p.blocks[x];
+            let at = block.preds.iter().position(|&q| q == from);
+            let merged: Vec<(Value, bool, Option<bool>)> = block
+                .phis
+                .iter()
+                .map(|phi| match at.and_then(|at| phi.args.get(at)) {
+                    Some(a) => (phi.value, facts.0.contains(a), facts.1.get(a).copied()),
+                    None => (phi.value, false, None),
+                })
+                .collect();
+            let set = |facts: &mut Facts, v: Value, empty: bool, scc: Option<bool>| {
+                if empty {
+                    facts.0.insert(v);
+                } else {
+                    facts.0.remove(&v);
+                }
+                match scc {
+                    Some(s) => {
+                        facts.1.insert(v, s);
+                    }
+                    None => {
+                        facts.1.remove(&v);
+                    }
+                }
+            };
+            for (v, empty, scc) in merged {
+                set(&mut facts, v, empty, scc);
+            }
+            for inst in &block.insts {
+                let name = inst.name();
+                let none = none_left(inst, &facts);
+                let mut empty = vec![false; inst.writes.len()];
+                let mut scc = None;
+                if matches!(name, "s_mov_b32" | "s_mov_b64")
+                    && inst.reads.len() == inst.writes.len()
+                    && inst.reads.iter().chain(&inst.writes).all(|r| matches!(r.0, Reg::S(_)))
+                {
+                    for (e, r) in empty.iter_mut().zip(&inst.reads) {
+                        *e = facts.0.contains(&r.1);
+                    }
+                } else if none && name.contains("saveexec") {
+                    // (the old EXEC is saved; `and` and `andn1` keep lanes of it only)
+                    let narrows = name.starts_with("s_and_saveexec") || name.starts_with("s_andn1_saveexec");
+                    for (e, w) in empty.iter_mut().zip(&inst.writes) {
+                        *e = match w.0 {
+                            Reg::S(_) if exec(w) => narrows,
+                            Reg::S(_) => true,
+                            _ => false,
+                        };
+                    }
+                    scc = narrows.then_some(false);
+                } else if none && name.starts_with("v_cmpx") {
+                    empty.fill(true);
+                }
+                for (e, w) in empty.into_iter().zip(&inst.writes) {
+                    set(&mut facts, w.1, e, if w.0 == Reg::Scc { scc } else { None });
+                }
+            }
+            let on = |t: usize, facts: Facts| (t != target && inside[t]).then_some((t, x, facts));
+            match block.exit {
+                Exit::Jump(t) => (true, on(t, facts).into_iter().collect()),
+                Exit::Branch { taken, not_taken } => {
+                    let decided = block.insts.last().and_then(|last| match last.name() {
+                        "s_cbranch_execz" => none_left(last, &facts).then_some(taken),
+                        "s_cbranch_execnz" => none_left(last, &facts).then_some(not_taken),
+                        name @ ("s_cbranch_scc0" | "s_cbranch_scc1") => last
+                            .read(Reg::Scc)
+                            .and_then(|v| facts.1.get(&v))
+                            .map(|&s| if s == (name == "s_cbranch_scc1") { taken } else { not_taken }),
+                        _ => None,
+                    });
+                    match decided {
+                        Some(t) => (true, on(t, facts).into_iter().collect()),
+                        None => (
+                            false,
+                            on(taken, facts.clone()).into_iter().chain(on(not_taken, facts)).collect(),
+                        ),
+                    }
+                }
+                Exit::End | Exit::Indirect => (false, Vec::new()),
+            }
+        };
+        let mut seen: HashSet<State> = HashSet::new();
+        let mut work = vec![(first, b, facts)];
+        // (states followed in all; past that the region is taken not to stall, as before)
+        let mut budget = 20_000u32;
+        while let Some(start) = work.pop() {
+            if !seen.insert(start.clone()) {
+                continue;
+            }
+            let mut chain = vec![start.clone()];
+            let mut at = start;
+            loop {
+                budget -= 1;
+                if budget == 0 {
+                    return false;
+                }
+                let (decided, next) = step(at);
+                if !decided {
+                    work.extend(next);
+                    break;
+                }
+                let Some(next) = next.into_iter().next() else {
+                    break;
+                };
+                if chain.contains(&next) {
+                    return true;
+                }
+                if !seen.insert(next.clone()) {
+                    break;
+                }
+                chain.push(next.clone());
+                at = next;
+            }
+        }
+        false
+    };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // The region a skip of `b` to `target` leaves out, if it is a pure skip.
     let skipped = |b: usize, target: usize, first: usize| -> Option<Vec<bool>> {
         let mut inside = vec![false; n];
@@ -909,6 +1112,18 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
         if !deep && join.preds.iter().any(|&q| q != b && !inside[q]) {
             return None;
         }
+<<<<<<< HEAD
+=======
+        if stalls(b, target, first, &inside) {
+            if std::env::var_os("VICTORY_WAVE_WHY").is_some() {
+                eprintln!(
+                    "WAVE64-SKIP kept at {:#x}: a loop behind it does not end with no lane left",
+                    p.blocks[target].offset.min(p.blocks[first].offset)
+                );
+            }
+            return None;
+        }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         Some(inside)
     };
     let mut blocks = p.blocks.clone();
@@ -917,6 +1132,7 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
         let Exit::Branch { taken, not_taken } = p.blocks[b].exit else {
             continue;
         };
+<<<<<<< HEAD
         let next = early_out_continuation(p, b).or_else(|| {
             let skip = p.blocks[b].insts.last().is_some_and(|i| i.name() == "s_cbranch_execz");
             (skip && skipped(b, taken, not_taken).is_some()).then_some(not_taken)
@@ -924,6 +1140,14 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
         if let Some(next) = next {
             blocks[b].insts.pop();
             blocks[b].exit = Exit::Jump(next);
+=======
+        if !p.blocks[b].insts.last().is_some_and(|i| i.name() == "s_cbranch_execz") {
+            continue;
+        }
+        if ends(taken) || skipped(b, taken, not_taken).is_some() {
+            blocks[b].insts.pop();
+            blocks[b].exit = Exit::Jump(not_taken);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             any = true;
         }
     }
@@ -938,6 +1162,7 @@ pub(crate) fn without_skips(p: &Program, deep: bool) -> Option<Program> {
     Some(rename(blocks, p.wave64, p.vgprs))
 }
 
+<<<<<<< HEAD
 /// The value `v` is a copy of, followed to the end of `copy`'s chains.
 fn follow(copy: &std::collections::HashMap<Value, Value>, mut v: Value) -> Value {
     while let Some(&c) = copy.get(&v) {
@@ -978,6 +1203,8 @@ fn copy_through_phis(p: &Program, copy: &mut std::collections::HashMap<Value, Va
     }
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Placeholder before renaming.
 const NONE: Value = Value(u32::MAX);
 /// Scalar codes 0-255 (from [`PARKED`] up: parked scalars), SCC, VGPRs 0-255.
@@ -1012,6 +1239,7 @@ fn contains(set: &RegSet, reg: Reg) -> bool {
 
 /// In [`Reg`] order, which is also index order.
 fn members(set: &RegSet) -> impl Iterator<Item = Reg> + '_ {
+<<<<<<< HEAD
     let (mut word, mut bits) = (0, set[0]);
     std::iter::from_fn(move || loop {
         if bits != 0 {
@@ -1025,6 +1253,11 @@ fn members(set: &RegSet) -> impl Iterator<Item = Reg> + '_ {
         }
         bits = set[word];
     })
+=======
+    (0..REGS)
+        .filter(|&i| set[i / 64] >> (i % 64) & 1 != 0)
+        .map(reg_at)
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// `outs` is sorted by register, and holds every register live out.
@@ -1785,6 +2018,28 @@ mod tests {
         build(&code, wave64, 256).unwrap()
     }
 
+<<<<<<< HEAD
+=======
+    /// A scalar destination field of 128 or more (a constant's code, not a
+    /// register) is refused or ignored, never an index past the scalar
+    /// codes the parking search keeps (found by fuzzing the translator).
+    #[test]
+    fn scalar_codes_past_the_registers_do_not_panic() {
+        // v_writelane_b32 v1, s0, 0: a program that parks a scalar, so the
+        // parking search runs.
+        const PARK: [u32; 2] = [0xD761_0001, 0x0001_0000];
+        for (words, wave64) in [
+            ([0xD4C5_A8D7, 0x9342_BFA0], true),
+            ([0xD401_53FF, 0x0509_8D04], false),
+            ([0xD4EC_FE8B, 0x1234_5678], false),
+        ] {
+            let words = [&PARK[..], &words[..], &[S_ENDPGM]].concat();
+            let code: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let _ = build(&code, wave64, 256);
+        }
+    }
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn input(p: &Program, reg: Reg) -> Value {
         p.inputs.iter().find(|i| i.0 == reg).expect("input").1
     }

@@ -164,7 +164,11 @@ const CASES: &[(&str, &str)] = &[
 const CS_RS: &str = "RootConstants(num32BitConstants=4, b0), \
                      DescriptorTable(SRV(t0, numDescriptors=4)), DescriptorTable(Sampler(s0)), \
                      DescriptorTable(UAV(u0, numDescriptors=4)), CBV(b1), SRV(t4), \
+<<<<<<< HEAD
                      DescriptorTable(SRV(t0, space=2, numDescriptors=10)), \
+=======
+                     DescriptorTable(SRV(t0, space=2, numDescriptors=9)), \
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 \
                      StaticSampler(s3, filter=FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT, \
                          comparisonFunc=COMPARISON_LESS_EQUAL, \
@@ -194,7 +198,10 @@ Buffer<float> half16 : register(t6, space2);
 Buffer<float4> snorm8x4 : register(t7, space2);
 RWTexture2D<uint> ut : register(u2);
 TextureCube cubet : register(t8, space2);
+<<<<<<< HEAD
 TextureCubeArray cubea : register(t9, space2);
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #define FMT(numeric, data) ((numeric) << 4 | (data))
 #define CS [RootSignature(RS)] [numthreads(8, 8, 1)] \
     void cs(uint3 g : SV_GroupID, uint3 t : SV_GroupThreadID, \
@@ -459,6 +466,7 @@ const CS_CASES: &[(&str, &str)] = &[
             outb.Store4(16 * (d.y * 16 + d.x), asuint(p + q * 3));
         }"#,
     ),
+<<<<<<< HEAD
     // Cube array sampling: the console samples a 2D array through the cube
     // array's descriptor, its face operand the face plus 8 × the rounded
     // slice (`emit/cube.rs`); the host samples the cube array. Every face
@@ -478,6 +486,8 @@ const CS_CASES: &[(&str, &str)] = &[
             outb.Store4(16 * (d.y * 16 + d.x), asuint(p + q * 3 + float4(w, h * 2, e * 4, l * 8)));
         }"#,
     ),
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // A local array indexed per lane (M0-relative VGPR moves), bit fields
     // and first bits from the top.
     (
@@ -1133,10 +1143,13 @@ fn translated_compute_matches_pc() {
             ]
         })
         .collect();
+<<<<<<< HEAD
     // Two cubes: the face and the cube in red, the texel in green and blue.
     let cube_array_texels: Vec<[f32; 4]> = (0..192)
         .map(|i| [(i / 16) as f32, (i % 4) as f32 * 0.25, (i / 4 % 4) as f32 * 0.25, 1.0])
         .collect();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // Buffers: 16 float4, 8 structures of 16 bytes, 32 raw dwords; the
     // root CBV's 16 float4 and the root SRV's 32 dwords.
     let floats = |n: usize, scale: f32| -> Vec<u32> {
@@ -1189,7 +1202,10 @@ fn translated_compute_matches_pc() {
             typed_view(DXGI_FORMAT_R16_FLOAT, 2),
             typed_view(DXGI_FORMAT_R8G8B8A8_SNORM, 4),
             View::Cube(4, 1, &cube_texels),
+<<<<<<< HEAD
             View::CubeArray(4, 2, &cube_array_texels),
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         ])
         .collect();
     let root_cbv = floats(64, -0.125);
@@ -1253,12 +1269,52 @@ fn translated_compute_matches_pc() {
         let mut root_views: Vec<(u8, bool)> = cs_c.root_cbvs.iter().map(|&s| (s, false)).collect();
         root_views.extend(cs_c.root_srvs.iter().map(|&s| (s, true)));
         root_views.sort_unstable();
+<<<<<<< HEAD
         for (n, (slot, srv)) in root_views.into_iter().enumerate() {
             assert_eq!(slot, 4 + u8::from(srv), "{name}: root view");
             let data = if srv {
                 root_srv.clone()
             } else {
                 root_cbv.clone()
+=======
+        let view_strides: Vec<u32> = views
+            .iter()
+            .map(|v| match *v {
+                View::RawUav(_) => 1,
+                View::HalfUav(_) => 8,
+                View::Buffer { stride, .. } => match stride {
+                    Stride::Raw => 1,
+                    Stride::Typed => 16,
+                    Stride::Structured(s) => s,
+                    Stride::Format(f, bytes) => {
+                        let kind = match f.0 as u32 {
+                            3 | 7 | 12 | 17 | 25 | 30 | 36 | 42 | 50 | 57 | 62 => {
+                                super::VIEW_INTEGER
+                            }
+                            4 | 8 | 14 | 18 | 32 | 38 | 43 | 52 | 59 | 64 => {
+                                super::VIEW_INTEGER | super::VIEW_SIGNED
+                            }
+                            _ => 0,
+                        };
+                        bytes | kind
+                    }
+                },
+                _ => 0,
+            })
+            .collect();
+        for (n, (slot, srv)) in root_views.into_iter().enumerate() {
+            let data = if srv
+                && (slot == super::SLOT_STRIDES || slot == super::SLOT_TABLE_STRIDES)
+            {
+                view_strides.clone()
+            } else {
+                assert_eq!(slot, 4 + u8::from(srv), "{name}: root view");
+                if srv {
+                    root_srv.clone()
+                } else {
+                    root_cbv.clone()
+                }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             };
             roots.push((1 + n as u32, Root::View { srv, data }));
         }

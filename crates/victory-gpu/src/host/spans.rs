@@ -13,7 +13,11 @@ use windows::core::Interface;
 
 use super::Host;
 
+<<<<<<< HEAD
 /// Submissions stamped before the first stamps are read and used again.
+=======
+/// Query/list pairs kept in the ring; reuse is guarded by their actual fence.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 const SPANS: usize = 512;
 
 /// The stamps of one queue's submissions.
@@ -26,8 +30,13 @@ pub(super) struct Spans {
     lists: Vec<ID3D12CommandList>,
     ticks_per_ms: f64,
     next: usize,
+<<<<<<< HEAD
     /// The title queue's kind of the submission each pair of stamps is of.
     kinds: Vec<u8>,
+=======
+    /// Last submission fence using each query/list/readback pair; 0 is unused.
+    last_fence: [u64; SPANS],
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     sums: Sums,
 }
 
@@ -44,19 +53,49 @@ struct Sums {
     /// Ticks of the longest one, and the last one's end.
     longest: u64,
     last: u64,
+<<<<<<< HEAD
     /// Ticks worked on submissions of the title's drawing queue, of parts of
     /// several queues joined, of its compute queue and of its copy queue (by
     /// the queue's list type: 0, 1 for joined, 2, 3).
     by_kind: [u64; 4],
+=======
+    /// Sampling attempts skipped instead of waiting for a slot or lost device.
+    skipped: u64,
+}
+
+/// Whether a slot has an earlier result that must be read before reuse.
+#[derive(Debug, PartialEq, Eq)]
+enum SlotRead {
+    Unused,
+    Completed,
+}
+
+/// Reserves a slot without waiting. The existing queue signal for `target`
+/// must follow the lists using it. A failed reservation leaves its old fence
+/// intact, so a later attempt cannot mistake pending results for an unused slot.
+fn reserve_slot(last_fence: &mut u64, completed: u64, target: u64) -> Option<SlotRead> {
+    if completed == u64::MAX || target == 0 || target == u64::MAX || (*last_fence != 0 && completed < *last_fence) {
+        return None;
+    }
+    let read = if *last_fence == 0 { SlotRead::Unused } else { SlotRead::Completed };
+    *last_fence = target;
+    Some(read)
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 impl Sums {
     /// A submission that ran from `start` to `end` (card ticks), after those
     /// before it. The start's stamp may be of before the last one's end: the
     /// part before that end is the last one's.
+<<<<<<< HEAD
     fn add(&mut self, start: u64, end: u64) -> u64 {
         if start == 0 || end < start {
             return 0;
+=======
+    fn add(&mut self, start: u64, end: u64) {
+        if start == 0 || end < start {
+            return;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         let start = start.max(self.last);
         let took = end.saturating_sub(start);
@@ -67,7 +106,10 @@ impl Sums {
         self.busy += took;
         self.longest = self.longest.max(took);
         self.last = end.max(self.last);
+<<<<<<< HEAD
         took
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 }
 
@@ -78,6 +120,7 @@ fn on() -> bool {
 
 static SPANS_MADE: Mutex<Option<Option<Spans>>> = Mutex::new(None);
 
+<<<<<<< HEAD
 thread_local! {
     /// The kind of the title queue whose submission this thread makes now
     /// (`crate::queue::behind`): 0 drawing, 1 parts of several joined, 2
@@ -100,6 +143,14 @@ impl Host {
     /// The lists that go in front of and behind a submission about to be
     /// sent to the drawing queue, if stamps are asked for.
     pub(super) fn span_lists(&self) -> Option<[ID3D12CommandList; 2]> {
+=======
+impl Host {
+    /// The lists that go in front of and behind a submission about to be
+    /// sent to the drawing queue, if stamps are asked for. The caller holds
+    /// the submission lock and has reserved `target` on this host's fence;
+    /// its signal follows the returned lists in the existing submission.
+    pub(super) fn span_lists(&self, target: u64) -> Option<[ID3D12CommandList; 2]> {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if !on() {
             return None;
         }
@@ -112,6 +163,7 @@ impl Host {
             })
             .as_mut()?;
         let i = spans.next;
+<<<<<<< HEAD
         spans.next = (i + 1) % SPANS;
         // The stamps of the submission that had these lists, that many
         // submissions ago: long done.
@@ -126,6 +178,27 @@ impl Host {
         let took = spans.sums.add(start, end);
         spans.sums.by_kind[usize::from(spans.kinds[i]).min(3)] += took;
         spans.kinds[i] = TITLE_KIND.get().min(3) as u8;
+=======
+        // SAFETY: a plain query of the fence that follows this ring's lists.
+        let completed = unsafe { self.fence.GetCompletedValue() };
+        let Some(read) = reserve_slot(&mut spans.last_fence[i], completed, target) else {
+            spans.sums.skipped += 1;
+            return None;
+        };
+        if read == SlotRead::Completed {
+            // SAFETY: both results are inside the mapping, and the recorded
+            // submission fence proves their resolves and earlier list use
+            // completed. No new use can be enqueued until this call returns
+            // under the submission lock. An unused slot is never read, and
+            // the CPU never writes the readback buffer.
+            let (start, end) = unsafe {
+                let at = (spans.data as *const u64).add(2 * i);
+                (at.read_volatile(), at.add(1).read_volatile())
+            };
+            spans.sums.add(start, end);
+        }
+        spans.next = (i + 1) % SPANS;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         Some([spans.lists[2 * i].clone(), spans.lists[2 * i + 1].clone()])
     }
 
@@ -147,7 +220,10 @@ impl Host {
             let back = self.read_back_buffer(16 * SPANS as u64).ok_or_else(windows::core::Error::empty)?;
             let mut data = std::ptr::null_mut();
             back.Map(0, None, Some(&mut data))?;
+<<<<<<< HEAD
             std::ptr::write_bytes(data.cast::<u8>(), 0, 16 * SPANS);
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)?;
             let mut lists = Vec::with_capacity(2 * SPANS);
             for i in 0..2 * SPANS as u32 {
@@ -166,7 +242,11 @@ impl Host {
                 lists,
                 ticks_per_ms: self.queue.GetTimestampFrequency()? as f64 / 1000.0,
                 next: 0,
+<<<<<<< HEAD
                 kinds: vec![0; SPANS],
+=======
+                last_fence: [0; SPANS],
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 sums: Sums::default(),
             })
         }
@@ -209,7 +289,15 @@ pub(crate) fn viewport(width: u32, height: u32) {
 }
 
 /// For the frame-rate line: what the stamps read since the last one say, per
+<<<<<<< HEAD
 /// frame (they are of some [`SPANS`] submissions ago).
+=======
+/// frame (they are of some [`SPANS`] submissions ago). This divides completed
+/// older samples by the current meter's frame count: a steady-scene average,
+/// not completed per-frame durations. Brackets include title lists, preludes,
+/// comparisons and present copies. Upload/rehash and fetch lists outside the
+/// brackets can run between samples, so that interval is not all GPU idle time.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub(super) fn line(frames: f64) {
     {
         let mut s = STAMPED.lock().unwrap_or_else(|e| e.into_inner());
@@ -230,6 +318,7 @@ pub(super) fn line(frames: f64) {
     let s = std::mem::replace(&mut spans.sums, Sums { last, ..Sums::default() });
     let ms = |ticks: u64| ticks as f64 / spans.ticks_per_ms / frames;
     tracing::info!(
+<<<<<<< HEAD
         "the card's own stamps per frame: {:.1} submissions, working {:.1} ms (of the title's drawing queue {:.1}, \
          its compute queue {:.1}, its copy queue {:.1}, parts of several joined {:.1}), idle between them {:.1} ms, the longest {:.1} ms",
         s.count as f64 / frames,
@@ -240,12 +329,68 @@ pub(super) fn line(frames: f64) {
         ms(s.by_kind[1]),
         ms(s.between),
         s.longest as f64 / spans.ticks_per_ms
+=======
+        "the card's own stamps per frame: {:.1} submissions, working inside their brackets {:.1} ms, \
+         between brackets {:.1} ms (includes unmeasured helpers and idle), the longest {:.1} ms, {:.1} samples skipped",
+        s.count as f64 / frames,
+        ms(s.busy),
+        ms(s.between),
+        s.longest as f64 / spans.ticks_per_ms,
+        s.skipped as f64 / frames
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     );
 }
 
 #[cfg(test)]
 mod tests {
+<<<<<<< HEAD
     use super::Sums;
+=======
+    use super::{SlotRead, Sums, reserve_slot};
+
+    #[test]
+    fn unused_timestamp_slot_is_reserved_without_reading_a_result() {
+        let mut last = 0;
+        assert_eq!(reserve_slot(&mut last, 0, 10), Some(SlotRead::Unused));
+        assert_eq!(last, 10);
+    }
+
+    #[test]
+    fn pending_timestamp_slot_keeps_its_fence_until_completion() {
+        let mut last = 10;
+        for completed in [0, 8, 9] {
+            assert_eq!(reserve_slot(&mut last, completed, 11), None);
+            assert_eq!(last, 10);
+        }
+        // Exactly the old fence suffices; the new execution is pending again.
+        assert_eq!(reserve_slot(&mut last, 10, 11), Some(SlotRead::Completed));
+        assert_eq!(last, 11);
+        assert_eq!(reserve_slot(&mut last, 10, 12), None);
+        assert_eq!(last, 11);
+        assert_eq!(reserve_slot(&mut last, 15, 16), Some(SlotRead::Completed));
+        assert_eq!(last, 16);
+    }
+
+    #[test]
+    fn device_loss_never_authorizes_timestamp_slot_access() {
+        for mut last in [0, 10, u64::MAX] {
+            let before = last;
+            assert_eq!(reserve_slot(&mut last, u64::MAX, 11), None);
+            assert_eq!(last, before);
+        }
+    }
+
+    #[test]
+    fn timestamp_slot_requires_a_real_reserved_target() {
+        for mut last in [0, 10] {
+            for target in [0, u64::MAX] {
+                let before = last;
+                assert_eq!(reserve_slot(&mut last, 10, target), None);
+                assert_eq!(last, before);
+            }
+        }
+    }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
     #[test]
     fn submissions_add_up_without_counting_anything_twice() {

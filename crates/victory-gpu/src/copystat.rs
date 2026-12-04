@@ -1,9 +1,13 @@
 //! Diagnostics: where the submission copies of title memory go (which
 //! ranges, how often, of what memory) and what limits their rate, logged
 //! with the frame-rate line. `VICTORY_COPY_MODE=plain` copies without the
+<<<<<<< HEAD
 //! mapped-page guard, `none` skips the copies (both for timing only). Set
 //! `VICTORY_MEMORY_CATEGORIES=1` for one extra periodic line that gathers the
 //! memory categories already counted here into one approximation.
+=======
+//! mapped-page guard, `none` skips the copies (both for timing only).
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -140,7 +144,11 @@ const COUNTERS: usize = 80;
 struct Bank<const N: usize>([AtomicU64; N]);
 
 /// The sets.
+<<<<<<< HEAD
 const BANKS: usize = 128;
+=======
+const BANKS: usize = 32;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 static COUNT: [Bank<COUNTERS>; BANKS] = [const { Bank([const { AtomicU64::new(0) }; COUNTERS]) }; BANKS];
 
@@ -216,6 +224,7 @@ static WAITS_BY_WORK: Mutex<Option<HashMap<String, (u64, u64)>>> = Mutex::new(No
 /// their microseconds, and the longest one's.
 static COMMANDS_BY_WORK: Mutex<Option<HashMap<String, (u64, u64, u64)>>> = Mutex::new(None);
 
+<<<<<<< HEAD
 /// What a list of a submission is, for a timing run's sums by list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Timed {
@@ -260,6 +269,8 @@ pub(crate) fn list_took(kind: Timed, wall: u64, noted: u64) {
     t.1 = t.1.min(wall);
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// A command took `ms` on the card (timing run). `op` is its note: the
 /// kind and size first, then the pipeline in brackets, then what it binds.
 pub(crate) fn command_took(op: &str, ms: f64) {
@@ -367,6 +378,7 @@ fn owned(i: usize) -> u64 {
     OWN.iter().fold(0u64, |sum, b| sum.wrapping_add(b.0[i].load(Relaxed)))
 }
 
+<<<<<<< HEAD
 /// Formats already-collected byte counts for the optional category line.
 /// Values are not summed here: several categories overlap, so only the
 /// individual numbers are meaningful.
@@ -381,6 +393,8 @@ fn category_text(fields: &[(&str, u64)]) -> String {
     out
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The class of [`OWN`] a block of `size` bytes counts in.
 fn block_class(size: usize) -> usize {
     match size {
@@ -391,6 +405,7 @@ fn block_class(size: usize) -> usize {
     }
 }
 
+<<<<<<< HEAD
 /// Flush threshold for per-thread small-block deltas into [`OWN`].
 ///
 /// Kept small enough that the periodic memory line stays accurate while
@@ -488,6 +503,18 @@ fn own_realloc(old_size: usize, new_size: usize) {
     }
     own(old_size, false);
     own(new_size, true);
+=======
+fn own(size: usize, made: bool) {
+    let class = block_class(size);
+    let own = &OWN[bank()].0;
+    if made {
+        own[class].fetch_add(size as u64, Relaxed);
+        own[4 + class].fetch_add(1, Relaxed);
+    } else {
+        own[class].fetch_sub(size as u64, Relaxed);
+        own[4 + class].fetch_sub(1, Relaxed);
+    }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Our own blocks of [`BIG`] bytes and more alive now: where each is (0:
@@ -504,6 +531,12 @@ fn big(at: *mut u8, size: usize, made: bool) {
     if size < BIG {
         return;
     }
+<<<<<<< HEAD
+=======
+    if made && size >= 64 << 20 {
+        name_big(size);
+    }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     for (place, bytes) in BIG_AT.iter().zip(&BIG_BYTES) {
         if made {
             if place.compare_exchange(0, at as usize, Relaxed, Relaxed).is_ok() {
@@ -518,6 +551,29 @@ fn big(at: *mut u8, size: usize, made: bool) {
     }
 }
 
+<<<<<<< HEAD
+=======
+thread_local! {
+    /// Set while [`name_big`] logs: what it allocates is not named again.
+    static NAMING_BIG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Logs where a block of ours of 64 MB or more is made, for the first 24:
+/// the memory census lists their sizes alone (one of 401 MB in run leak3).
+fn name_big(size: usize) {
+    if NAMING_BIG.with(|n| n.replace(true)) {
+        return;
+    }
+    static NAMED: AtomicU64 = AtomicU64::new(0);
+    if NAMED.fetch_add(1, Relaxed) < 24 {
+        let trace = std::backtrace::Backtrace::force_capture();
+        tracing::info!(mb = size >> 20, "a block of ours of 64 MB or more made:
+{trace}");
+    }
+    NAMING_BIG.with(|n| n.set(false));
+}
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The sizes of our own big blocks alive, largest first, in MB.
 fn big_blocks() -> String {
     let mut sizes: Vec<u64> = BIG_BYTES.iter().map(|b| b.load(Relaxed)).filter(|&b| b != 0).collect();
@@ -526,6 +582,7 @@ fn big_blocks() -> String {
     if text.is_empty() { "none".into() } else { text.join(", ") }
 }
 
+<<<<<<< HEAD
 /// The system's allocator with every block counted in [`OWN`] (two atomic
 /// additions per allocation and per release: diagnostics builds only).
 struct Counting;
@@ -541,6 +598,25 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
             // SAFETY: as above; once, after the reserve was given back.
             at = unsafe { crate::bigalloc::alloc(layout, false) };
         }
+=======
+/// The allocator [`Counting`] forwards to: mimalloc with the `mimalloc` feature, else the
+/// system's (Windows heap).
+#[cfg(feature = "mimalloc")]
+static INNER: mimalloc::MiMalloc = mimalloc::MiMalloc;
+#[cfg(not(feature = "mimalloc"))]
+static INNER: std::alloc::System = std::alloc::System;
+
+/// The global allocator ([`INNER`]) with every block counted in [`OWN`] (two atomic
+/// additions per allocation and per release: diagnostics builds only).
+struct Counting;
+
+// SAFETY: every call goes to the inner allocator unchanged; only
+// counters are kept beside it.
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        // SAFETY: the caller's contract, passed on.
+        let at = unsafe { INNER.alloc(layout) };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if !at.is_null() {
             own(layout.size(), true);
             big(at, layout.size(), true);
@@ -550,11 +626,15 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
 
     unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
         // SAFETY: the caller's contract, passed on.
+<<<<<<< HEAD
         let mut at = unsafe { crate::bigalloc::alloc(layout, true) };
         if at.is_null() && victory_core::last_words::out_of_memory(layout.size()) {
             // SAFETY: as above; once, after the reserve was given back.
             at = unsafe { crate::bigalloc::alloc(layout, true) };
         }
+=======
+        let at = unsafe { INNER.alloc_zeroed(layout) };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if !at.is_null() {
             own(layout.size(), true);
             big(at, layout.size(), true);
@@ -566,11 +646,16 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
         own(layout.size(), false);
         big(at, layout.size(), false);
         // SAFETY: the caller's contract, passed on.
+<<<<<<< HEAD
         unsafe { crate::bigalloc::dealloc(at, layout) };
+=======
+        unsafe { INNER.dealloc(at, layout) };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     unsafe fn realloc(&self, at: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
         // SAFETY: the caller's contract, passed on.
+<<<<<<< HEAD
         let mut moved = unsafe { crate::bigalloc::realloc(at, layout, size) };
         if moved.is_null() && victory_core::last_words::out_of_memory(size) {
             // SAFETY: as above (a failed realloc leaves the block as it was).
@@ -578,6 +663,12 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
         }
         if !moved.is_null() {
             own_realloc(layout.size(), size);
+=======
+        let moved = unsafe { INNER.realloc(at, layout, size) };
+        if !moved.is_null() {
+            own(layout.size(), false);
+            own(size, true);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             big(at, layout.size(), false);
             big(moved, size, true);
         }
@@ -609,6 +700,7 @@ mod command_tests {
 }
 
 #[cfg(test)]
+<<<<<<< HEAD
 mod commit_tests {
     use super::{COMMAND_CHUNK, CommitParts, commit_parts};
 
@@ -651,6 +743,13 @@ mod own_tests {
     }
 
     #[test]
+=======
+mod own_tests {
+    use super::{block_class, owned};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    #[test]
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn blocks_count_in_their_size_class() {
         assert_eq!(block_class(0), 0);
         assert_eq!(block_class(4095), 0);
@@ -720,6 +819,7 @@ fn system_memory() -> (u64, u64) {
     (m.ullAvailPhys, m.ullAvailPageFile)
 }
 
+<<<<<<< HEAD
 /// Every how many memory lines (one each 5 s) the address space is walked
 /// for the memory map line ([`log_memory_map`]): `VICTORY_MEMORY_MAP=<n>`,
 /// 60 if unset (about every 5 minutes; 6 before), `0` leaves the walk out.
@@ -742,6 +842,14 @@ fn memory_map() -> u64 {
 fn memory_categories() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| crate::switch::on("VICTORY_MEMORY_CATEGORIES"))
+=======
+/// Whether the address space is walked for the memory map line
+/// ([`log_memory_map`]). On by default (this module is in diagnostics
+/// builds only); `VICTORY_MEMORY_MAP=0` leaves the walk out.
+fn memory_map() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_MEMORY_MAP").is_none_or(|v| v != "0"))
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Asks which of the pages in `asked` (address, answer) are in physical
@@ -927,6 +1035,7 @@ fn log_memory_map() {
         groups.len(),
         biggest.join("; ")
     );
+<<<<<<< HEAD
 }
 
 /// Command memory the driver gives each command allocator when its first
@@ -1015,6 +1124,174 @@ fn log_commit(private: u64, card: [u64; 4], windows: u64) {
         mb(own),
         crate::commit::line(),
     );
+=======
+    // Of each kind of host private memory and of the groups above: how
+    // much our live mapped buffers lie in (`crate::cpumaps`), the rest
+    // being the driver's.
+    let live = crate::cpumaps::snapshot();
+    // Each allocation's committed bytes and the kind of its first committed region.
+    let mut committed_of: HashMap<usize, (u64, usize)> = HashMap::new();
+    for r in regions.iter().filter(|r| r.3) {
+        committed_of.entry(r.0).or_insert((0, kind(r))).0 += r.2 as u64;
+    }
+    let mut by_kind: [[(u64, u64); 3]; 10] = [[(0, 0); 3]; 10];
+    let mut by_group: HashMap<(usize, usize), [(u64, u64); 3]> = HashMap::new();
+    for (&base, &(bytes, k)) in &committed_of {
+        if !(3..=7).contains(&k) || bytes == 0 {
+            continue;
+        }
+        let size = whole.get(&base).copied().unwrap_or(0);
+        let ours = crate::cpumaps::within(&live, base, size);
+        for i in 0..3 {
+            by_kind[k][i].0 += ours[i].0;
+            by_kind[k][i].1 += ours[i].1;
+        }
+        if k == 5 || k == 6 {
+            let g = by_group.entry((k, size)).or_default();
+            for i in 0..3 {
+                g[i].0 += ours[i].0;
+                g[i].1 += ours[i].1;
+            }
+        }
+    }
+    let names = ["upload", "shared", "card-mapped"];
+    let ours_text = |o: &[(u64, u64); 3]| -> String {
+        let parts: Vec<String> = (0..3)
+            .filter(|&i| o[i].1 > 0)
+            .map(|i| format!("{} {} MB in {}", names[i], o[i].0 >> 20, o[i].1))
+            .collect();
+        if parts.is_empty() { "none of ours".into() } else { parts.join(", ") }
+    };
+    let kinds_text: Vec<String> = (3..=7)
+        .filter(|&k| committed[k] > 0)
+        .map(|k| format!("{} {} MB: ours {}", KINDS[k], committed[k] >> 20, ours_text(&by_kind[k])))
+        .collect();
+    let groups_text: Vec<String> = groups
+        .iter()
+        .take(12)
+        .map(|&((k, size), (n, bytes))| {
+            let o = by_group.get(&(k, size)).copied().unwrap_or_default();
+            format!(
+                "{n} of {:.2} MB{} ({} MB): ours {}",
+                size as f64 / (1 << 20) as f64,
+                if k == 5 { " write-combined" } else { "" },
+                bytes >> 20,
+                ours_text(&o)
+            )
+        })
+        .collect();
+    // Each private allocation of 256 MB and more: whose it is, where the map cannot say (the
+    // seven of 1 GiB on Jason's House, 4.8 GB, "none of ours"): mimalloc's (one of its arenas,
+    // asked at a committed page) or not (the driver's, or the title's own VirtualAlloc, which
+    // the HLE does not see), beside the Rust blocks alive in all ([`OWN`]).
+    // (Asked at every committed 4 MiB step of the allocation: an arena's first pages are its
+    // own records, in no segment, so the first committed page alone said "not mimalloc" of all.)
+    const STEP_ASKED: usize = 4 << 20;
+    let mut large: Vec<(usize, usize, u64, bool)> = Vec::new();
+    for (&base, &(bytes, k)) in &committed_of {
+        let size = whole.get(&base).copied().unwrap_or(0);
+        if (3..=7).contains(&k) && size >= 256 << 20 && bytes > 0 {
+            let mimalloc = regions.iter().filter(|r| r.0 == base && r.3).any(|r| {
+                let end = r.1 + r.2;
+                let mut at = r.1.next_multiple_of(STEP_ASKED);
+                while at < end {
+                    if is_mimalloc(at) {
+                        return true;
+                    }
+                    at += STEP_ASKED;
+                }
+                false
+            });
+            large.push((base, size, bytes, mimalloc));
+        }
+    }
+    large.sort_unstable();
+    let large_text: Vec<String> = large
+        .iter()
+        .map(|&(base, size, bytes, mimalloc)| {
+            format!("{base:#x} {} of {} MB {}", bytes >> 20, size >> 20, if mimalloc { "mimalloc" } else { "not mimalloc" })
+        })
+        .collect();
+    let rust: u64 = (0..4).map(owned).fold(0u64, u64::wrapping_add);
+    tracing::info!(
+        "memory map, private allocations of 256 MB and more (committed of reserved, whose): {}; Rust blocks alive in all {} MB",
+        large_text.join("; "),
+        rust >> 20
+    );
+    let total: [u64; 3] = [0, 1, 2].map(|i| live.values().filter(|v| v.1 == crate::cpumaps::KINDS[i]).map(|v| v.0).sum());
+    tracing::info!(
+        "memory map, our live mapped buffers in it ({} alive: upload {} MB, shared {} MB, card-mapped {} MB): by kind: {}; by group: {}",
+        live.len(),
+        total[0] >> 20,
+        total[1] >> 20,
+        total[2] >> 20,
+        kinds_text.join("; "),
+        groups_text.join("; ")
+    );
+}
+
+#[cfg(feature = "mimalloc")]
+unsafe extern "C" {
+    fn mi_stats_print_out(out: Option<unsafe extern "C" fn(*const std::ffi::c_char, *mut std::ffi::c_void)>, arg: *mut std::ffi::c_void);
+    fn mi_collect(force: bool);
+    fn mi_is_in_heap_region(p: *const std::ffi::c_void) -> bool;
+}
+
+/// Whether `at` lies in memory mimalloc took from the system (an arena or a segment).
+#[cfg(feature = "mimalloc")]
+fn is_mimalloc(at: usize) -> bool {
+    // SAFETY: a query on an address; mimalloc only compares it with its own ranges.
+    unsafe { mi_is_in_heap_region(at as *const std::ffi::c_void) }
+}
+
+#[cfg(not(feature = "mimalloc"))]
+fn is_mimalloc(_: usize) -> bool {
+    false
+}
+
+/// Logs mimalloc's own account of its memory (`mi_stats_print_out`'s
+/// reserved, committed, reset and purged lines, and its segments, pages and
+/// threads), beside the memory map: the map shows its 1 GiB arenas committed
+/// far past the Rust blocks alive ([`owned`]). With `VICTORY_MI_COLLECT=1`
+/// (an experiment), `mi_collect(true)` runs first and the process's private
+/// bytes before and after it are said.
+#[cfg(feature = "mimalloc")]
+fn log_mimalloc() {
+    unsafe extern "C" fn put(text: *const std::ffi::c_char, arg: *mut std::ffi::c_void) {
+        // SAFETY: mimalloc passes a NUL-terminated line and our String.
+        unsafe {
+            let out = &mut *arg.cast::<String>();
+            out.push_str(&std::ffi::CStr::from_ptr(text).to_string_lossy());
+        }
+    }
+    if std::env::var_os("VICTORY_MI_COLLECT").is_some_and(|v| v == "1") {
+        let before = process_memory().1;
+        let started = std::time::Instant::now();
+        // SAFETY: a plain call into the allocator in use.
+        unsafe { mi_collect(true) };
+        let after = process_memory().1;
+        tracing::info!(
+            "mimalloc collect (VICTORY_MI_COLLECT=1): private {} MB before, {} MB after ({} ms)",
+            before >> 20,
+            after >> 20,
+            started.elapsed().as_millis()
+        );
+    }
+    let mut text = String::new();
+    // SAFETY: the callback writes into `text` only while the call runs.
+    unsafe { mi_stats_print_out(Some(put), (&raw mut text).cast()) };
+    let wanted: Vec<&str> = text
+        .lines()
+        .filter(|l| {
+            let l = l.trim_start();
+            ["reserved", "committed", "reset", "purged", "segments", "pages", "abandoned", "threads", "touched", "huge", "large", "normal"]
+                .iter()
+                .any(|w| l.starts_with(w))
+        })
+        .map(|l| l.trim())
+        .collect();
+    tracing::info!("mimalloc's own stats: {}", wanted.join(" | "));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Logs where the memory is: the process and the PC, then what this crate
@@ -1026,7 +1303,10 @@ fn log_memory() {
     let (free, left) = system_memory();
     let copies = crate::shadow::memory();
     let staged = crate::texture::memory();
+<<<<<<< HEAD
     let pool = crate::pool::memory();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let textures = [0, 1].map(|i| crate::resource::HOST_TEXTURES[i].load(Relaxed));
     let made: Vec<u64> = crate::host::MADE.iter().map(|m| m.load(Relaxed)).collect();
     let windows = crate::shadow::windows();
@@ -1045,10 +1325,18 @@ fn log_memory() {
     // sixth line; and what the shader table and the pipeline library keep.
     static LINES: AtomicU64 = AtomicU64::new(0);
     static WALKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+<<<<<<< HEAD
     let every = memory_map();
     if every > 0 && LINES.fetch_add(1, Relaxed) % every == every - 1 && !WALKING.swap(true, Relaxed) {
         let walk = std::thread::Builder::new().name("victory-memory-map".into()).spawn(|| {
             log_memory_map();
+=======
+    if memory_map() && LINES.fetch_add(1, Relaxed) % 6 == 5 && !WALKING.swap(true, Relaxed) {
+        let walk = std::thread::Builder::new().name("victory-memory-map".into()).spawn(|| {
+            log_memory_map();
+            #[cfg(feature = "mimalloc")]
+            log_mimalloc();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             WALKING.store(false, Relaxed);
         });
         if walk.is_err() {
@@ -1091,12 +1379,20 @@ fn log_memory() {
         mb(card[3]),
     );
     {
+<<<<<<< HEAD
         let [textures, staging] = pool;
+=======
+        let [textures, staging] = crate::pool::memory();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         tracing::info!("memory in blocks (VICTORY_TEXTURE_POOL=0 turns them off): {textures} MB of textures, {staging} MB of their staging buffers");
     }
     let targets = crate::resource::targets_census();
     tracing::info!(
+<<<<<<< HEAD
         "host copies the sweep never lets go: {} the host renders to or writes {:.0} MB ({} of them placed {:.0} MB);          of them {} have title memory that is not mapped now {:.0} MB, {} were not used for 30 s and are held by no          list and no slot {:.0} MB, {} are both {:.0} MB; {} {:.0} MB were not used for 30 s, held or not; and {} copies of textures the title fills that the host          copied into {:.0} MB",
+=======
+        "host copies the sweep never lets go: {} the host renders to or writes {:.0} MB ({} of them placed {:.0} MB);          of them {} have title memory that is not mapped now {:.0} MB, {} were not used for 30 s and are held by no          list and no slot {:.0} MB, {} are both {:.0} MB; and {} copies of textures the title fills that the host          copied into {:.0} MB",
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         targets[0],
         mb(targets[1]),
         targets[10],
@@ -1107,23 +1403,33 @@ fn log_memory() {
         mb(targets[5]),
         targets[6],
         mb(targets[7]),
+<<<<<<< HEAD
         targets[12],
         mb(targets[13]),
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         targets[8],
         mb(targets[9]),
     );
     tracing::info!(
         "memory let go since the start: {} windows outside buffers {:.0} MB, {} staging buffers \
          {:.0} MB; of the windows alive, {:.0} MB lie between the lowest and highest address \
+<<<<<<< HEAD
          asked for in each; the translating threads' caches of made views begun anew for want of memory {} times \
          (idle times by the smaller of free memory and commit left, {:.0} MB now: VICTORY_IDLE_BY_COMMIT)",
+=======
+         asked for in each",
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         windows[0],
         mb(windows[1]),
         stagings[0],
         mb(stagings[1]),
         mb(windows[2]),
+<<<<<<< HEAD
         windows[3],
         mb(crate::host::available_ram().unwrap_or(0)),
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     );
     tracing::info!(
         "memory: {:.0} MB private ({:.0} MB of it in memory; the PC has {:.0} MB free and {:.0} MB \
@@ -1155,6 +1461,7 @@ fn log_memory() {
         made[4],
         mb(made[5]),
     );
+<<<<<<< HEAD
     // The run of 2026-11-27 10:38 had 0.3-2 GB left to commit for its last
     // 75 s and ended without a word (`victory_core::last_words`).
     if left < 2 << 30 {
@@ -1167,6 +1474,8 @@ fn log_memory() {
         );
     }
     log_commit(private, card, copies[3]);
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     tracing::info!(
         "memory, placed textures: {} of them were asked for again with other filler words in their description          (one resource and host copy each since the filler left the key; VICTORY_PLACED_FILLER=1 keeps it)",
         crate::resource::placed_filler_twins()
@@ -1176,6 +1485,18 @@ fn log_memory() {
     // code has allocated.
     let alive: Vec<u64> = crate::host::ALIVE.iter().map(|a| a.load(Relaxed)).collect();
     let window = crate::shadow::window_use();
+<<<<<<< HEAD
+=======
+    let idle = crate::shadow::slot_held_idle();
+    tracing::info!(
+        "memory, windows only a descriptor slot holds and no list used for 30 s: {} of {} windows, {:.0} MB of {:.0} MB \
+         (kept: a slot the title may bind again shows them)",
+        idle[0],
+        idle[2],
+        idle[1] as f64 / (1 << 20) as f64,
+        idle[3] as f64 / (1 << 20) as f64
+    );
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let views = crate::descriptor::views_kept();
     let own: Vec<u64> = (0..8).map(owned).collect();
     tracing::info!(
@@ -1215,12 +1536,19 @@ fn log_memory() {
     // what host lists cost, the card's share that is the layer's own or
     // the title's no more, and which big blocks are ours.
     let lists: Vec<u64> = crate::host::LISTS.iter().map(|l| l.load(Relaxed)).collect();
+<<<<<<< HEAD
     crate::descriptor::say_shapes();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     tracing::info!(
         "memory, more: views named whole in their records since the start: {} constant buffer \
          views, {} views of placed memory; of the view table's entries {} are constant buffer \
          views and {} views of placed memory; shapes of placed views kept: {}; host lists: {} \
+<<<<<<< HEAD
          made by the host, {} preludes made for them, private bytes grew {:.0} MB while \
+=======
+         made by the host, {} preludes made for them ({} alive), private bytes grew {:.0} MB while \
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
          lists were made; twins of depth textures: {:.0} MB; host copies of \
          placed textures whose title memory is not mapped any more (estimate): {:.0} MB, of \
          them still shown by a descriptor slot {:.0} MB; the pipeline library's mapped file \
@@ -1232,6 +1560,10 @@ fn log_memory() {
         views[5],
         lists[0],
         lists[1],
+<<<<<<< HEAD
+=======
+        crate::host::PRELUDES_ALIVE.load(Relaxed),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         lists[2] as i64 as f64 / (1 << 20) as f64,
         mb(census[7]),
         mb(census[8]),
@@ -1242,6 +1574,7 @@ fn log_memory() {
     // Round 3: whether windows hold the same memory more than once (they
     // can, once they are cut finer than 4 MiB), and how many host lists
     // the title made and never used.
+<<<<<<< HEAD
     let reused = crate::shadow::window_reused();
     tracing::info!(
         "memory, windows: the {:.0} MB of windows lie over {:.0} MB of title memory (the rest is \
@@ -1292,6 +1625,16 @@ fn log_memory() {
             category_text(fields)
         );
     }
+=======
+    tracing::info!(
+        "memory, windows: the {:.0} MB of windows lie over {:.0} MB of title memory (the rest is \
+         memory that is in more than one window, and is copied once for each); host lists never \
+         reset since they were made: {}",
+        mb(copies[3]),
+        mb(crate::shadow::window_cover()),
+        lists[3],
+    );
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Microseconds since the first call.
@@ -1499,7 +1842,64 @@ fn page_faults() -> u64 {
 /// presented since the last line, not by `frames` (the frames of the last
 /// second or more: a 4 s frame after an unlogged 4 s frame showed two
 /// frames' counts as one's).
+<<<<<<< HEAD
 pub(crate) fn log(frames: f64) {
+=======
+/// With `VICTORY_WC_TRACE=1` (diagnostics): every 2 s for the first 300 s
+/// after the first frame line, the process's write-combined private memory
+/// (committed, allocations, of them 64 MB and 32 MB ones), the bytes of our
+/// live upload buffers ([`crate::cpumaps`]) and private bytes, to tell when
+/// the driver's write-combined memory grows (it keeps it once grown).
+fn wc_trace_start() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    if !std::env::var_os("VICTORY_WC_TRACE").is_some_and(|v| v == "1") {
+        return;
+    }
+    STARTED.call_once(|| {
+        let _ = std::thread::Builder::new().name("victory-wc-trace".into()).spawn(|| {
+            use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_WRITECOMBINE, VirtualQuery};
+            let began = std::time::Instant::now();
+            while began.elapsed().as_secs() < 300 {
+                let mut sizes: HashMap<usize, u64> = HashMap::new();
+                let mut at = 0usize;
+                loop {
+                    // SAFETY: plain data filled in by the query.
+                    let mut m: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+                    // SAFETY: a valid out pointer of the right size.
+                    if unsafe { VirtualQuery(at as *const _, &mut m, size_of_val(&m)) } == 0 {
+                        break;
+                    }
+                    if m.State == MEM_COMMIT && m.Type == MEM_PRIVATE && m.Protect & PAGE_WRITECOMBINE != 0 {
+                        *sizes.entry(m.AllocationBase as usize).or_default() += m.RegionSize as u64;
+                    }
+                    let next = (m.BaseAddress as usize).saturating_add(m.RegionSize);
+                    if next <= at {
+                        break;
+                    }
+                    at = next;
+                }
+                let total: u64 = sizes.values().sum();
+                let big = |mb: u64| sizes.values().filter(|&&b| b > (mb - 1) << 20 && b <= mb << 20).count();
+                let ours: u64 = crate::cpumaps::snapshot().values().filter(|v| v.1 == crate::cpumaps::Kind::Upload).map(|v| v.0).sum();
+                tracing::info!(
+                    "wc trace at {:.0} s: write-combined {} MB in {} allocations ({} near 64 MB, {} near 32 MB); our live upload buffers {} MB; private {} MB",
+                    began.elapsed().as_secs_f64(),
+                    total >> 20,
+                    sizes.len(),
+                    big(64),
+                    big(32),
+                    ours >> 20,
+                    process_memory().1 >> 20
+                );
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        });
+    });
+}
+
+pub(crate) fn log(frames: f64) {
+    wc_trace_start();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let counted = taken(C::Frames as usize);
     let frames = if counted > 0 { counted as f64 } else { frames };
     static FAULTS: AtomicU64 = AtomicU64::new(0);
@@ -1670,6 +2070,7 @@ pub(crate) fn log(frames: f64) {
             what.chars().take(700).collect::<String>()
         );
     }
+<<<<<<< HEAD
     // The lists of a timing run by kind: the title's, what of their time
     // their commands account for, and ours.
     let (timed, least) = std::mem::replace(&mut *LISTS_TIMED.lock().unwrap_or_else(|e| e.into_inner()), ([[0; 3]; 5], u64::MAX));
@@ -1703,6 +2104,8 @@ pub(crate) fn log(frames: f64) {
             if least == u64::MAX { 0.0 } else { per(least * lists) },
         );
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let by = COMMANDS_BY_WORK.lock().unwrap_or_else(|e| e.into_inner()).take();
     let mut by: Vec<_> = by.into_iter().flatten().collect();
     by.sort_by_key(|&(_, (_, us, _))| std::cmp::Reverse(us));
@@ -1788,6 +2191,7 @@ pub(crate) fn log(frames: f64) {
         .collect();
     tracing::info!("  list calls by thread: {} threads; {}", recorders.len(), busiest.join(", "));
     log_memory();
+<<<<<<< HEAD
     #[cfg(feature = "diagnostics")]
     crate::watch::alone_line(frames);
     let ranges = RANGES.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -1810,6 +2214,18 @@ pub(crate) fn log(frames: f64) {
             KINDS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(src, info.Type);
             info.Type
         });
+=======
+    let ranges = RANGES.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let mut ranges: Vec<_> = ranges.into_iter().flatten().collect();
+    ranges.sort_by_key(|&(_, (_, bytes, _, _))| std::cmp::Reverse(bytes));
+    for ((src, len), (n, bytes, us, _)) in ranges.into_iter().take(10) {
+        use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
+        // SAFETY: plain data filled in by the query.
+        let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: a valid out pointer of the right size.
+        unsafe { VirtualQuery(src as *const _, &mut info, size_of_val(&info)) };
+        let kind = info.Type;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         tracing::info!(
             "  copied from {src:#x}+{len:#x} (memory {kind:#x}): {:.1}x/frame, {:.2} MB/frame, {:.2} ms/frame",
             n as f64 / frames,

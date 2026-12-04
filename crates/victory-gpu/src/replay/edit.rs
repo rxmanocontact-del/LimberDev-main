@@ -35,8 +35,12 @@ pub fn skip_pipelines(cmds: Vec<Cmd>, psos: &HashSet<u32>) -> (Vec<Cmd>, u32) {
     (out, dropped)
 }
 
+<<<<<<< HEAD
 /// Drops unordered-access barriers, and enhanced global ones (waits for
 /// work of kinds, as the host layer makes them); how many.
+=======
+/// Drops unordered-access barriers; how many.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub fn no_uav_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
     let mut dropped = 0;
     let out = cmds
@@ -48,6 +52,7 @@ pub fn no_uav_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
                 dropped += (n - all.len()) as u32;
                 (!all.is_empty()).then_some(Cmd::Barriers { all })
             }
+<<<<<<< HEAD
             Cmd::Enhanced { globals, buffers, textures } => {
                 dropped += globals.len() as u32;
                 (!buffers.is_empty() || !textures.is_empty()).then_some(Cmd::Enhanced {
@@ -56,6 +61,8 @@ pub fn no_uav_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
                     textures,
                 })
             }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             c => Some(c),
         })
         .collect();
@@ -66,12 +73,17 @@ pub fn no_uav_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
 /// resources.
 pub fn barriers_only(cmds: Vec<Cmd>) -> Vec<Cmd> {
     cmds.into_iter()
+<<<<<<< HEAD
         .filter(Cmd::is_barrier)
+=======
+        .filter(|c| matches!(c, Cmd::Barriers { .. }))
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         .collect()
 }
 
 /// Joins the barrier calls with no work between them into one; how many
 /// calls that saved.
+<<<<<<< HEAD
 ///
 /// With `VICTORY_REPLAY_MERGE_QUIET=1`, only what the renderer's
 /// `VICTORY_JOIN_BARRIERS_MORE` joins (`crate::host::rec::more`): a call
@@ -100,6 +112,15 @@ pub fn merge_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
                 if !joins {
                     open = None;
                 }
+=======
+pub fn merge_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
+    let mut out: Vec<Cmd> = Vec::with_capacity(cmds.len());
+    let mut open: Option<usize> = None;
+    let mut saved = 0;
+    for c in cmds {
+        match c {
+            Cmd::Barriers { all } => {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 if let Some(i) = open
                     && let Cmd::Barriers { all: have } = &mut out[i]
                 {
@@ -117,6 +138,7 @@ pub fn merge_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
                 }
             }
             c => {
+<<<<<<< HEAD
                 if c.works() || matches!(c, Cmd::BeginQuery { .. } | Cmd::EndQuery { .. } | Cmd::Enhanced { .. }) {
                     open = None;
                 }
@@ -129,6 +151,11 @@ pub fn merge_barriers(cmds: Vec<Cmd>) -> (Vec<Cmd>, u32) {
                         quiet = 0;
                     }
                 }
+=======
+                if c.works() || matches!(c, Cmd::BeginQuery { .. } | Cmd::EndQuery { .. }) {
+                    open = None;
+                }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 out.push(c);
             }
         }
@@ -197,6 +224,7 @@ fn join(have: &mut Vec<Barrier>, b: Barrier) {
     }
 }
 
+<<<<<<< HEAD
 /// Whether a batched clamp's root parameter `param` is the scratch buffer it
 /// writes: after its sources and table, of either shape
 /// (`crate::indirect::batch::Shape`; the clamp of one execution has no such
@@ -206,6 +234,8 @@ pub fn batch_scratch_param(param: u32) -> bool {
     param as usize == SOURCES + 1 || param as usize == MOST_SOURCES + 1
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// A clamp pass of ours found in a list.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Clamp {
@@ -219,6 +249,7 @@ pub struct Clamp {
 }
 
 /// The clamp passes of a list (`psos`: the clamp's pipelines), given places
+<<<<<<< HEAD
 /// in the results from `next` on. A batched clamp (`crate::indirect::batch`,
 /// as the host layer makes them now: its table of jobs at root parameter
 /// `SOURCES`, the scratch buffer it
@@ -253,6 +284,15 @@ pub fn find_clamps(cmds: &[Cmd], psos: &HashSet<u32>, next: &mut u64, size: &dyn
                 });
                 *next += bytes.next_multiple_of(256);
             }
+=======
+/// in the results from `next` on.
+pub fn find_clamps(cmds: &[Cmd], psos: &HashSet<u32>, next: &mut u64) -> Vec<Clamp> {
+    let (mut bound, mut constants, mut to) = (NONE, [0u32; 6], None);
+    let mut found = Vec::new();
+    for (at, c) in cmds.iter().enumerate() {
+        match c {
+            Cmd::Pipeline { pso } => bound = *pso,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             Cmd::Constants {
                 graphics: false,
                 param: 0,
@@ -292,6 +332,7 @@ pub fn find_clamps(cmds: &[Cmd], psos: &HashSet<u32>, next: &mut u64, size: &dyn
 }
 
 /// The list with a copy of what each clamp wrote into the results.
+<<<<<<< HEAD
 pub fn keep_clamped(cmds: Vec<Cmd>, clamps: &[Clamp]) -> anyhow::Result<Vec<Cmd>> {
     let mut out = Vec::with_capacity(cmds.len() + 3 * clamps.len());
     let mut open = None;
@@ -346,6 +387,43 @@ pub fn keep_clamped(cmds: Vec<Cmd>, clamps: &[Clamp]) -> anyhow::Result<Vec<Cmd>
         "clamp capture has no completed scratch transition in its command list"
     );
     Ok(out)
+=======
+pub fn keep_clamped(cmds: Vec<Cmd>, clamps: &[Clamp]) -> Vec<Cmd> {
+    let mut out = Vec::with_capacity(cmds.len() + 3 * clamps.len());
+    let mut open: Option<Clamp> = None;
+    for (at, c) in cmds.into_iter().enumerate() {
+        if let Some(clamp) = clamps.iter().find(|c| c.at == at) {
+            open = Some(*clamp);
+        }
+        let readable = |b: &Barrier, scratch: u32| matches!(b, Barrier::Transition { res, after: INDIRECT_ARGUMENT, .. } if *res == scratch);
+        let done = match (&c, open) {
+            (Cmd::Barriers { all }, Some(clamp)) => all.iter().any(|b| readable(b, clamp.scratch)),
+            _ => false,
+        };
+        out.push(c);
+        if done && let Some(clamp) = open.take() {
+            let moved = |before, after| Cmd::Barriers {
+                all: vec![Barrier::Transition {
+                    flags: 0,
+                    res: clamp.scratch,
+                    sub: ALL,
+                    before,
+                    after,
+                }],
+            };
+            out.push(moved(INDIRECT_ARGUMENT, COPY_SOURCE));
+            out.push(Cmd::CopyBuffer {
+                dst: RESULTS,
+                dst_at: clamp.result,
+                src: clamp.scratch,
+                src_at: 0,
+                len: clamp.bytes,
+            });
+            out.push(moved(COPY_SOURCE, INDIRECT_ARGUMENT));
+        }
+    }
+    out
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// The list without its clamp passes and the barriers of their scratch
@@ -396,6 +474,7 @@ pub fn skip_clamps(cmds: Vec<Cmd>, clamps: &[Clamp]) -> Vec<Cmd> {
     out
 }
 
+<<<<<<< HEAD
 /// Of a list's batched clamp passes ([`find_clamps`]), the ones a host with
 /// wider batches (`VICTORY_INDIRECT_BATCH_WIDE`: 1,024 jobs from 8 sources,
 /// where 256 from 4) would not have made: its records would have been
@@ -666,6 +745,8 @@ pub fn scan_clamps(cmds: Vec<Cmd>, psos: &HashSet<u32>) -> (Vec<Cmd>, u32) {
     (out, n)
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The root signature, pipeline and table of the batched clamp
 /// (`crate::indirect::batch`), and the scratch buffer it writes in the
 /// first list of the frame (the next lists' are the ids before it), in lists
@@ -716,6 +797,7 @@ pub fn batch_clamps(
     use crate::indirect::batch::{JOBS, SLOT, SOURCES, TIMES, job};
     const DISPATCH: u32 = 2;
     let mut done = Batched::default();
+<<<<<<< HEAD
     // Clamps the host layer batched already (it does by default) are left
     // as they are: made of them, batches clamped nothing (capture-2: a
     // picture of 19.7 dB, 7 ms "saved" by draws of nothing).
@@ -733,6 +815,11 @@ pub fn batch_clamps(
     let scratches: HashSet<u32> = {
         let mut next = 0;
         let found = find_clamps(&cmds, psos, &mut next, &|_| 0);
+=======
+    let scratches: HashSet<u32> = {
+        let mut next = 0;
+        let found = find_clamps(&cmds, psos, &mut next);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         found.iter().map(|c| c.scratch).collect()
     };
     if scratches.is_empty() {
@@ -950,6 +1037,7 @@ pub fn batch_clamps(
     (out, done)
 }
 
+<<<<<<< HEAD
 /// The root signature, the two pipelines and the sky shares' buffer of the
 /// reflections' stand-in, in lists edited by [`reflect`].
 pub const REFLECT_ROOT: u32 = u32::MAX - 6;
@@ -1274,10 +1362,13 @@ pub fn reflect(
     (out, n)
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(test)]
 mod tests {
     use super::*;
 
+<<<<<<< HEAD
     #[test]
     fn the_reflections_stand_in_follows_their_resolve_and_puts_back_what_was_bound() {
         let at = |res| Va::At { res, offset: 0 };
@@ -1390,6 +1481,8 @@ mod tests {
         assert_eq!(tail[6], pso(77));
     }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn pso(pso: u32) -> Cmd {
         Cmd::Pipeline { pso }
     }
@@ -1504,6 +1597,7 @@ mod tests {
     }
 
     #[test]
+<<<<<<< HEAD
     fn clamp_copy_waits_for_the_end_of_a_split_transition() {
         let clamp = Clamp {
             at: 0,
@@ -1585,6 +1679,8 @@ mod tests {
     }
 
     #[test]
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn clamps_are_found_kept_and_skipped() {
         let clamp = |scratch, stride, records| {
             vec![
@@ -1622,7 +1718,11 @@ mod tests {
         list.extend(clamp(5, 12, 100));
         list.extend([pso(1), run(5, 24), barriers(&[moved(5, 0x200, 0)])]);
         let mut next = 0;
+<<<<<<< HEAD
         let found = find_clamps(&list, &HashSet::from([9]), &mut next, &|_| 0);
+=======
+        let found = find_clamps(&list, &HashSet::from([9]), &mut next);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         assert_eq!(
             found
                 .iter()
@@ -1631,7 +1731,11 @@ mod tests {
             [(5, 24, 0), (5, 1200, 256)]
         );
         assert_eq!(next, 256 + 1280);
+<<<<<<< HEAD
         let kept = keep_clamped(list.clone(), &found).unwrap();
+=======
+        let kept = keep_clamped(list.clone(), &found);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         assert_eq!(kept.len(), list.len() + 6);
         assert_eq!(
             kept[7],
@@ -1777,6 +1881,7 @@ mod tests {
         let (out, done) = batch_clamps(plain.clone(), &clamps, &compute, 99, false, &mut Vec::new());
         assert_eq!((out, done), (plain, Batched::default()));
     }
+<<<<<<< HEAD
 
     /// A batched pass as the host records it: its wait and move, its
     /// pipeline, sources (`sources`, then the table), scratch buffer 7 and
@@ -1893,4 +1998,6 @@ mod tests {
         let one = vec![Cmd::RootSignature { graphics: false, root: 8 }, pso(9), go()];
         assert_eq!(scan_clamps(one.clone(), &psos), (one, 0));
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

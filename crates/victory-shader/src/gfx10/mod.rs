@@ -16,7 +16,10 @@
 
 mod fields;
 mod opcodes;
+<<<<<<< HEAD
 pub mod signature;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 mod sp3;
 
 pub use fields::{Cache, Dpp, Fields, NULL, Operand, Sdwa, Valu};
@@ -338,6 +341,7 @@ fn name(encoding: Encoding, opcode: u16) -> Option<&'static str> {
         .map(|i| table[i].1)
 }
 
+<<<<<<< HEAD
 /// The encoding and opcode of a VALU instruction by name, for tests that
 /// write programs: its VOP1, VOP2 or VOPC form where it has one (VOP3
 /// opcode: add 0x180, 0x100 or 0), else VOP3 or VOP3P.
@@ -360,6 +364,8 @@ pub(crate) fn valu_opcode(name: &str) -> Option<(Encoding, u16)> {
     .find_map(|(e, table)| table.iter().find(|&&(_, n)| n == name).map(|&(o, _)| (e, o)))
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn isa(offset: usize, reason: &'static str) -> ShaderError {
     ShaderError::Isa { offset, reason }
 }

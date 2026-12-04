@@ -18,6 +18,7 @@ pub mod resource;
 pub mod spill;
 pub mod structure;
 
+<<<<<<< HEAD
 /// The version of what the translator makes, part of the key of every
 /// cached translation (`victory-gpu`'s `shader_cache`): **bump it with any
 /// change that changes the translation of a shader** (its DXIL or what the
@@ -33,6 +34,12 @@ pub use dxil::{DxilProgram, ShaderKind, XboxExtras};
 pub use native::{
     DescriptorLoad, HwStage, NativeProgram, ProgramNotes, ResourceType, RootParam, RootType, UsedResource,
     native_programs, program_notes,
+=======
+pub use dxbc::{Container, FourCC, Part};
+pub use dxil::{DxilProgram, ShaderKind, XboxExtras};
+pub use native::{
+    HwStage, NativeProgram, ResourceType, RootParam, RootType, UsedResource, native_programs,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 };
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

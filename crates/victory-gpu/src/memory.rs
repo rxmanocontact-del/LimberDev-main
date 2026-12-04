@@ -82,6 +82,7 @@ const COPIES: u32 = (1 << 12) - 1;
 const PAGE: u64 = 1 << 16;
 /// An arena's bytes.
 const ARENA: u64 = 64 << 20;
+<<<<<<< HEAD
 /// Chunks of [`ARENA`] backed into a single reserved buffer (`32 * 64 MiB = 2 GiB`).
 /// Keeping all arenas in one descriptor heap slot eliminates AMD's multi-iteration
 /// non-uniform descriptor waterfall loop on every ray-tracing node load.
@@ -98,6 +99,55 @@ fn one_arena() -> bool {
 const PIECE: usize = 4096;
 /// Pages held, at most (3 GiB).
 const MOST: usize = 3 << 14;
+=======
+/// What is compared at a time.
+const PIECE: usize = 4096;
+/// Pages held, at most: 3 GiB unless `VICTORY_ADDRESS_MB` says another
+/// size (64 MiB, one arena, at least). Past it nothing more is taken and the
+/// others read zeros, as before; the pool only grows for the structure
+/// builder (the title's ray tracing), which daily-driver leaves out.
+fn most() -> usize {
+    static MOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| most_of(std::env::var("VICTORY_ADDRESS_MB").ok().as_deref()))
+}
+
+/// [`most`] for a setting in MiB: 3072 when unset or not a number.
+fn most_of(mb: Option<&str>) -> usize {
+    let mb = mb.and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(3072).max(ARENA >> 20);
+    (mb << 20).div_euclid(PAGE) as usize
+}
+
+/// Pages given back ([`Memory::give_back`]), each with the number of
+/// submissions begun or queued when it was: a page goes back to the free
+/// ones only once that many have finished, so that no submission still on
+/// its way reads it after it was taken for another page. Before, a page a
+/// packed structure gave back could be taken again at once.
+#[derive(Default)]
+struct Cooling(Vec<(usize, usize, u64)>);
+
+impl Cooling {
+    fn push(&mut self, copy: usize, at: usize, after: u64) {
+        self.0.push((copy, at, after));
+    }
+
+    /// The pages whose submissions have all finished (`finished` of them).
+    fn ripe(&mut self, finished: u64) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        self.0.retain(|&(copy, at, after)| {
+            let done = after <= finished;
+            if done {
+                out.push((copy, at));
+            }
+            !done
+        });
+        out
+    }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Pages of title memory with small title buffers in them, at most.
 const WINDOWS: usize = 512;
 /// The biggest packed structure taken for one.
@@ -132,6 +182,7 @@ pub(crate) enum Use {
 
 /// A page of title memory in an arena.
 struct Held {
+<<<<<<< HEAD
     /// Where in the arena's CPU memory, its descriptor slot in `views`, its
     /// byte offset inside `views[slot]`, its index in `arena_chunks` (when
     /// pooled), and the arena chunk's `Shadow`.
@@ -140,6 +191,11 @@ struct Held {
     gpu_offset: u64,
     chunk: Option<usize>,
     shadow: Arc<Shadow>,
+=======
+    /// Where in the arena's memory, and the arena's place in `copies`.
+    at: usize,
+    copy: usize,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// The write-watch asking after which it was last taken (0: never).
     taken: u64,
     /// The frame it was last looked at in, and the one it came in.
@@ -151,6 +207,7 @@ struct Held {
     theirs: bool,
 }
 
+<<<<<<< HEAD
 /// A shared 2 GiB reserved raw-UAV buffer whose 64 MiB chunks are backed
 /// incrementally by default heaps, all sharing one descriptor slot (`slot`).
 struct ArenaPool {
@@ -178,6 +235,8 @@ struct FreePage {
     shadow: Arc<Shadow>,
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// A packed structure the builder came to.
 struct Packed {
     /// The frame it last did.
@@ -191,6 +250,7 @@ struct Memory {
     /// The CPU's entries (number, offset), and the copy shaders read.
     directory: (*mut u32, Arc<Shadow>),
     faults: (ID3D12Resource, *mut u32, u64),
+<<<<<<< HEAD
     /// GPU-local sink swapped in for `Ready::faults` once `faulted >= FAULTS_ALL`
     /// so unmapped-page fault stores stay in GPU L2 instead of crossing PCIe.
     fault_sink: Option<(ID3D12Resource, u64)>,
@@ -213,6 +273,14 @@ struct Memory {
     numbers: HashMap<usize, usize>,
     /// Arenas: chunk shadow, CPU address.
     arenas: Vec<(Arc<Shadow>, usize)>,
+=======
+    /// Copy `n` is `copies[n - 1]`.
+    copies: Vec<Arc<Shadow>>,
+    /// Places of title buffers' copies among `copies`.
+    numbers: HashMap<usize, usize>,
+    /// Arenas: place in `copies`, address.
+    arenas: Vec<(usize, usize)>,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// By title page.
     pages: HashMap<u64, Held>,
     /// Their numbers in the order they came, and where the sweep is.
@@ -225,19 +293,31 @@ struct Memory {
     /// Their addresses in the order they came, and where the sweep is.
     packed_order: Vec<u64>,
     packed_sweep: usize,
+<<<<<<< HEAD
     /// Places of pages that are free.
     free: Vec<FreePage>,
+=======
+    /// Places of pages that are free: the copy, the address in the arena.
+    free: Vec<(usize, usize)>,
+    /// Places of pages given back that submissions may still read.
+    cooling: Cooling,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Copies of title buffers the builder may store in.
     open: std::collections::HashSet<usize>,
     /// Pages taken from faults.
     faulted: usize,
     /// Per host view heap (by address): the first slot of its run, and how
+<<<<<<< HEAD
     /// many views have their descriptor there.
+=======
+    /// many copies have their view there.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     heaps: HashMap<usize, (u32, u32)>,
     /// The frame the faults were last read in.
     frame: u64,
     /// Pages asked for this frame that are not the title's memory.
     refused: std::collections::HashSet<u64>,
+<<<<<<< HEAD
     /// Reusable 64 KiB scratch buffer for [`bring`] so each dirty page takes
     /// one `copy_mapped` call instead of 16 separate 4 KiB calls.
     bring_buf: Box<[u8; PAGE as usize]>,
@@ -246,6 +326,9 @@ struct Memory {
     /// read (diagnostics builds only).
     #[cfg(feature = "diagnostics")]
     programs: std::collections::BTreeSet<String>,
+=======
+    stats: Stats,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     #[cfg(feature = "diagnostics")]
     dump: dump::Dump,
     #[cfg(feature = "diagnostics")]
@@ -266,6 +349,11 @@ struct Stats {
     packed: u64,
     packed_bytes: u64,
     gone: u64,
+<<<<<<< HEAD
+=======
+    /// Pages given back as their title memory went away.
+    released: u64,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Pages that came for an address in constants, a written view, another
     /// view, a structure named in upload memory.
     came: [u64; 4],
@@ -301,6 +389,7 @@ impl Memory {
         // SAFETY: a live buffer.
         let gpu = unsafe { faults.GetGPUVirtualAddress() };
         tracing::info!("title memory by address: a shader reads or writes through raw addresses");
+<<<<<<< HEAD
         let mut views = Vec::new();
         let mut slot_shadows = Vec::new();
         let mut arena_pools = Vec::new();
@@ -336,6 +425,12 @@ impl Memory {
             arena_chunks: Vec::new(),
             directory_dirty_frame: 0,
             dirty_epoch: 0,
+=======
+        Some(Memory {
+            directory: (entries as *mut u32, directory),
+            faults: (faults, data.cast::<u32>(), gpu),
+            copies: Vec::new(),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             numbers: HashMap::new(),
             arenas: Vec::new(),
             pages: HashMap::new(),
@@ -346,22 +441,32 @@ impl Memory {
             packed_order: Vec::new(),
             packed_sweep: 0,
             free: Vec::new(),
+<<<<<<< HEAD
+=======
+            cooling: Cooling::default(),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             open: Default::default(),
             faulted: 0,
             heaps: HashMap::new(),
             frame: u64::MAX,
             refused: Default::default(),
+<<<<<<< HEAD
             bring_buf: Box::new([0u8; PAGE as usize]),
             stats: Stats::default(),
             #[cfg(feature = "diagnostics")]
             programs: Default::default(),
             #[cfg(feature = "diagnostics")]
+=======
+            stats: Stats::default(),
+            #[cfg(feature = "diagnostics")]
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             dump: Default::default(),
             #[cfg(feature = "diagnostics")]
             trace: Default::default(),
         })
     }
 
+<<<<<<< HEAD
     /// GPU virtual address for shader fault writes: switches to a GPU-local
     /// sink once `faulted >= FAULTS_ALL` so fault stores stop crossing PCIe.
     fn faults_gpu(&mut self) -> u64 {
@@ -382,6 +487,8 @@ impl Memory {
         self.faults.2
     }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// The directory's entry of `page`.
     fn entry(&self, page: u64) -> *mut u32 {
         debug_assert!(page < u64::from(MEMORY_PAGES));
@@ -417,13 +524,21 @@ impl Memory {
         ours
     }
 
+<<<<<<< HEAD
     /// Gives a copy a descriptor slot number, if one is left.
+=======
+    /// Gives a copy a number, if one is left.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn number(&mut self, shadow: Arc<Shadow>) -> Option<usize> {
         let key = Arc::as_ptr(&shadow) as usize;
         if let Some(&n) = self.numbers.get(&key) {
             return Some(n);
         }
+<<<<<<< HEAD
         if self.views.len() >= COPIES as usize {
+=======
+        if self.copies.len() >= COPIES as usize {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!(COPIES, "title memory by address: no number left for another copy; its pages read zeros"));
             return None;
@@ -433,10 +548,15 @@ impl Memory {
         if flags.0 & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 == 0 {
             return None;
         }
+<<<<<<< HEAD
         let len = shadow.span().1;
         self.views.push((shadow.buffer.clone(), len));
         self.slot_shadows.push(Some(shadow));
         let n = self.views.len() - 1;
+=======
+        self.copies.push(shadow);
+        let n = self.copies.len() - 1;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         self.numbers.insert(key, n);
         Some(n)
     }
@@ -465,12 +585,16 @@ impl Memory {
             if fresh {
                 let (first, len) = shadow.span();
                 let mut at = first.next_multiple_of(PAGE);
+<<<<<<< HEAD
                 let mut wrote = false;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 while at + PAGE <= first + len && at / PAGE < u64::from(MEMORY_PAGES) - 1 {
                     let entry = self.entry(at / PAGE);
                     // SAFETY: an entry of the directory.
                     if unsafe { entry.read() } == 0 {
                         close(entry, n, at - first);
+<<<<<<< HEAD
                         wrote = true;
                     }
                     at += PAGE;
@@ -478,11 +602,19 @@ impl Memory {
                 if wrote {
                     self.mark_directory_dirty();
                 }
+=======
+                    }
+                    at += PAGE;
+                }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
             // SAFETY: as above.
             if unsafe { self.entry(page).read() } == 0 {
                 close(self.entry(page), n, start - shadow.span().0);
+<<<<<<< HEAD
                 self.mark_directory_dirty();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
             return true;
         }
@@ -494,11 +626,15 @@ impl Memory {
             {
                 self.windows += 1;
                 fill(self.entry(page), n, 0);
+<<<<<<< HEAD
                 self.mark_directory_dirty();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 return true;
             }
             return false;
         }
+<<<<<<< HEAD
         if self.pages.len() >= MOST {
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!(MOST, "title memory by address: no more pages are taken; others read zeros"));
@@ -506,11 +642,21 @@ impl Memory {
         }
         if let Some(fp) = self.pop_free() {
             self.hold(page, fp);
+=======
+        if self.pages.len() >= most() {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| tracing::warn!(most = most(), "title memory by address: no more pages are taken; others read zeros"));
+            return false;
+        }
+        if let Some((copy, at)) = self.free.pop() {
+            self.hold(page, at, copy);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             return true;
         }
         if !self.another() {
             return false;
         }
+<<<<<<< HEAD
         let Some(fp) = self.pop_free() else {
             return false;
         };
@@ -651,17 +797,96 @@ impl Memory {
         self.order.push(page);
         fill(self.entry(page), slot, gpu_offset);
         self.mark_directory_dirty();
+=======
+        let Some((copy, at)) = self.free.pop() else {
+            return false;
+        };
+        self.hold(page, at, copy);
+        true
+    }
+
+    /// Another arena's pages.
+    ///
+    /// After one that could not be made, no other is tried before
+    /// the next frame. `ready` asks for one at every dispatch of the builder
+    /// while the spares are low (thousands a frame); once the reservation
+    /// failed every ask searched the address range again under this lock,
+    /// and frames took 30 s until the title's watchdog ended the run (RTX
+    /// 4090, 11-27: 19 arenas for minutes, the recording threads 70 % in
+    /// the kernel under `upload::reserve`). A reservation whose copy could
+    /// not be made is given back, not left behind.
+    fn another(&mut self) -> bool {
+        use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+        static FAILED: AtomicU64 = AtomicU64::new(u64::MAX);
+        static WHY: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+        let frame = crate::frame::current();
+        if FAILED.load(Relaxed) == frame {
+            return false;
+        }
+        let arenas = self.arenas.len();
+        let failed = |why: usize| {
+            FAILED.store(frame, Relaxed);
+            let n = WHY[why].fetch_add(1, Relaxed) + 1;
+            if n.is_power_of_two() {
+                tracing::warn!(
+                    arenas,
+                    times = n,
+                    "title memory by address: no other arena ({}); none tried again this frame",
+                    ["the address range has no room for one", "its copy could not be made"][why]
+                );
+            }
+        };
+        let Some(at) = crate::upload::reserve(ARENA as usize) else {
+            failed(0);
+            return false;
+        };
+        let Some(n) = crate::shadow::by_address(at as u64, ARENA).and_then(|s| self.number(s)) else {
+            failed(1);
+            // SAFETY: the reservation just made, which nothing else knows of.
+            unsafe {
+                windows_sys::Win32::System::Memory::VirtualFree(at as *mut _, 0, windows_sys::Win32::System::Memory::MEM_RELEASE)
+            };
+            return false;
+        };
+        self.arenas.push((n, at));
+        // The lowest first.
+        self.free.extend((0..(ARENA / PAGE) as usize).rev().map(|i| (n, at + i * PAGE as usize)));
+        true
+    }
+
+    /// `page` is held at `at` in the arena that is `copy`.
+    fn hold(&mut self, page: u64, at: usize, copy: usize) {
+        self.pages.insert(page, Held { at, copy, taken: 0, looked: u64::MAX, born: self.frame, owners: 0, theirs: false });
+        self.order.push(page);
+        fill(self.entry(page), copy, at as u64 - self.copies[copy].span().0);
+    }
+
+    /// `page` is no longer held: its directory entry reads "no copy" from the
+    /// next submission on, and its place goes to [`Cooling`] until every
+    /// submission begun (or queued) before now has finished. The arena itself
+    /// stays: no memory a view or a list names is ever freed here.
+    fn give_back(&mut self, page: u64) {
+        let Some(held) = self.pages.remove(&page) else { return };
+        // SAFETY: an entry of the directory, under the mutex.
+        unsafe { self.entry(page).write_volatile(0) };
+        let after = crate::host::submissions().0 + crate::queue::queued();
+        self.cooling.push(held.copy, held.at, after);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     /// The packed structure at `address` is gone: the pages it alone had are
     /// given back.
     fn gone(&mut self, address: u64) {
         let Some(packed) = self.packed.remove(&address) else { return };
+<<<<<<< HEAD
         let mut cleared = false;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         for page in address / PAGE..=(address + packed.len - 1) / PAGE {
             let Some(held) = self.pages.get_mut(&page) else { continue };
             held.owners = held.owners.saturating_sub(1);
             if held.owners == 0 && held.theirs {
+<<<<<<< HEAD
                 let chunk = held.chunk;
                 let fp = FreePage {
                     slot: held.slot,
@@ -685,6 +910,11 @@ impl Memory {
         if cleared {
             self.mark_directory_dirty();
         }
+=======
+                self.give_back(page);
+            }
+        }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         self.stats.gone += 1;
     }
 
@@ -702,7 +932,18 @@ impl Memory {
         for _ in 0..self.order.len().div_ceil(SWEEP) {
             self.sweep = (self.sweep + 1) % self.order.len();
             let page = self.order[self.sweep];
+<<<<<<< HEAD
             if self.pages.contains_key(&page) {
+=======
+            if let Some(held) = self.pages.get(&page) {
+                // A page no packed structure holds whose title memory the
+                // title has let go: kept for the rest of the run before.
+                if held.owners == 0 && !crate::texture::committed((page * PAGE) as *const u8, PAGE as usize) {
+                    self.give_back(page);
+                    self.stats.released += 1;
+                    continue;
+                }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 self.bring(page, page + 1);
             } else {
                 self.order.swap_remove(self.sweep);
@@ -734,17 +975,24 @@ impl Memory {
         if self.pages.contains_key(&(address / PAGE)) || !self.open.insert(n) {
             return;
         }
+<<<<<<< HEAD
         let Some(shadow) = self.slot_shadows.get(n).and_then(Option::as_ref) else {
             return;
         };
         // (Its pages hold what the CPU writes beside the builder's scratch.)
         shadow.keep_stores();
         let (first, len) = shadow.span();
+=======
+        // (Its pages hold what the CPU writes beside the builder's scratch.)
+        self.copies[n].keep_stores();
+        let (first, len) = self.copies[n].span();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         tracing::info!(
             start = format_args!("{first:#x}"),
             len,
             "title memory by address: the structure builder may store in a title buffer"
         );
+<<<<<<< HEAD
         let mut wrote = false;
         for page in first.div_ceil(PAGE)..(first + len) / PAGE {
             if self.copy_of(page) == Some(n) {
@@ -755,6 +1003,13 @@ impl Memory {
         if wrote {
             self.mark_directory_dirty();
         }
+=======
+        for page in first.div_ceil(PAGE)..(first + len) / PAGE {
+            if self.copy_of(page) == Some(n) {
+                fill(self.entry(page), n, page * PAGE - first);
+            }
+        }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     /// [`Memory::map`] of the pages of `[address, address + len)`, up to the
@@ -797,6 +1052,7 @@ impl Memory {
                 continue;
             }
             let never = std::mem::replace(&mut held.taken, now.max(1)) == 0;
+<<<<<<< HEAD
             let base = held.at - held.shadow.span().0 as usize;
             let held_at = held.at;
             let chunk = held.chunk;
@@ -818,6 +1074,22 @@ impl Memory {
             if never || page_changed > 0 {
                 self.mark_chunk_dirty(chunk);
             }
+=======
+            let shadow = &self.copies[held.copy];
+            let base = held.at - shadow.span().0 as usize;
+            let mut title = [0u8; PIECE];
+            for piece in (0..PAGE as usize).step_by(PIECE) {
+                let from = (page * PAGE) as usize + piece;
+                // (Pages that are not there read as zeros.)
+                crate::host::copy_mapped(title.as_mut_ptr(), from as *const u8, PIECE, false);
+                // SAFETY: a page of an arena of ours, under the mutex.
+                let ours = unsafe { std::slice::from_raw_parts_mut((held.at + piece) as *mut u8, PIECE) };
+                self.stats.changed += merge(&title, ours, never) as u64 * 4;
+            }
+            if never {
+                shadow.resend(base, base + PAGE as usize);
+            }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         self.stats.micros += started.elapsed().as_micros() as u64;
     }
@@ -898,10 +1170,17 @@ impl Memory {
         {
             return false;
         }
+<<<<<<< HEAD
         let Some(fp) = self.pop_free() else {
             return false;
         };
         self.hold(page, fp);
+=======
+        let Some((copy, at)) = self.free.pop() else {
+            return false;
+        };
+        self.hold(page, at, copy);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         crate::watch::wrote(self.entry(page) as usize, 8);
         self.take(page, 0, PAGE as usize, true);
         true
@@ -912,6 +1191,7 @@ impl Memory {
     /// or not.
     fn take(&mut self, page: u64, from: usize, to: usize, whole: bool) {
         let Some(held) = self.pages.get(&page) else { return };
+<<<<<<< HEAD
         let shadow = held.shadow.clone();
         let held_at = held.at;
         let chunk = held.chunk;
@@ -919,33 +1199,52 @@ impl Memory {
         let mut title = [0u8; PIECE];
         let mut at = from;
         let mut wrote = whole;
+=======
+        let shadow = &self.copies[held.copy];
+        let base = held.at - shadow.span().0 as usize;
+        let mut title = [0u8; PIECE];
+        let mut at = from;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         while at < to {
             let n = (PIECE - at % PIECE).min(to - at);
             crate::host::copy_mapped(title.as_mut_ptr(), (page as usize * PAGE as usize + at) as *const u8, n, false);
             // SAFETY: a page of an arena of ours, under the mutex.
+<<<<<<< HEAD
             let ours = unsafe { std::slice::from_raw_parts_mut((held_at + at) as *mut u8, n) };
             if *ours != title[..n] {
                 ours.copy_from_slice(&title[..n]);
                 crate::watch::wrote(held_at + at, n);
                 wrote = true;
+=======
+            let ours = unsafe { std::slice::from_raw_parts_mut((held.at + at) as *mut u8, n) };
+            if *ours != title[..n] {
+                ours.copy_from_slice(&title[..n]);
+                crate::watch::wrote(held.at + at, n);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
             at += n;
         }
         if whole {
             shadow.resend(base + from, base + to);
         }
+<<<<<<< HEAD
         if wrote {
             self.mark_chunk_dirty(chunk);
         }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     /// The pages shaders found empty since the last frame.
     fn take_faults(&mut self) {
+<<<<<<< HEAD
         // Once the fault cap is reached and shaders write to the GPU-local sink,
         // no more pages can be mapped from faults; skip scanning the shared buffer.
         if self.faulted >= FAULTS_ALL && self.fault_sink.is_some() {
             return;
         }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut pages = Vec::new();
         for i in 1..MEMORY_FAULTS as usize {
             // SAFETY: inside the faults' mapping; the GPU may be writing,
@@ -981,18 +1280,25 @@ impl Memory {
                 .step_by(pages.len().div_ceil(12))
                 .map(|&p| format!("{:#x}", p * PAGE))
                 .collect();
+<<<<<<< HEAD
             #[cfg(feature = "diagnostics")]
             let programs = &self.programs;
             #[cfg(not(feature = "diagnostics"))]
             let programs: &[&str] = &[];
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             tracing::warn!(
                 frame = self.frame,
                 pages = pages.len(),
                 made,
                 held = self.pages.len(),
                 ?some,
+<<<<<<< HEAD
                 ?programs,
                 "title memory by address: shaders touched pages that had no copy (those accesses read 0 or were dropped); those that are the title's are there now; 0x1fffff0000 stands for every address from 128 GiB on, which lanes that do not run name too"
+=======
+                "title memory by address: shaders touched pages that had no copy (those accesses read 0 or were dropped); those that are the title's are there now"
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             );
         }
     }
@@ -1007,6 +1313,7 @@ impl Memory {
         // SAFETY: the block is handed out and stays mapped; the title wrote
         // it before it recorded the dispatch.
         let words = unsafe { std::slice::from_raw_parts(from as *const u64, len / 8) };
+<<<<<<< HEAD
         let frame = self.frame;
         let mut to_check: Vec<u64> = Vec::new();
         for &word in words {
@@ -1026,6 +1333,12 @@ impl Memory {
         to_check.dedup();
         for page in to_check {
             if self.map(page) {
+=======
+        let mut seen = std::collections::HashSet::new();
+        for &word in words {
+            if word & 0xFF == 0 && (1 << 32..1 << 37).contains(&word) && seen.insert(word / PAGE) && self.map(word / PAGE) {
+                let page = word / PAGE;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 self.bring(page, page + 1);
             }
         }
@@ -1041,10 +1354,16 @@ impl Memory {
             self.map(page);
             if let Some(k) = self.copy_of(page)
                 && !self.pages.contains_key(&page)
+<<<<<<< HEAD
                 && let Some(shadow) = self.slot_shadows.get(k).and_then(Option::as_ref)
             {
                 shadow.refresh(list, at, n);
                 shadow.gpu_writes(list, at, n);
+=======
+            {
+                self.copies[k].refresh(list, at, n);
+                self.copies[k].gpu_writes(list, at, n);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 self.stats.back += 1;
             }
             at += n;
@@ -1053,6 +1372,7 @@ impl Memory {
 
     /// Every copy is brought up to date when `list` is submitted, after what
     /// it deferred so far (once until a copy of the title's intervenes).
+<<<<<<< HEAD
     ///
     /// Untouched static BVH arena chunks (and untouched `directory`) skip
     /// `shadow.refresh()` once outside the `DIRTY_WINDOW` frame window so
@@ -1074,6 +1394,15 @@ impl Memory {
                 chunk.shadow.refresh(list, start, len);
             }
         }
+=======
+    fn bring_up(&self, list: &HostList) {
+        let (start, len) = self.directory.1.span();
+        self.directory.1.refresh(list, start, len);
+        for shadow in &self.copies {
+            let (start, len) = shadow.span();
+            shadow.refresh(list, start, len);
+        }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     /// Every ten seconds or so, what was used.
@@ -1086,6 +1415,7 @@ impl Memory {
         let frames = self.frame.wrapping_sub(frame).max(1) as f64;
         let s = std::mem::take(&mut self.stats);
         tracing::info!(
+<<<<<<< HEAD
             "title memory by address: {} pages ({} MB) in {} arenas ({} pools), {} view slots in all; per frame {:.0} dispatches that read, {:.0} that build, \
              {:.1} pages that had no copy, {:.1} pages turned down, {:.1} results brought back; {:.0} pages looked at, {:.1} KB changed, \
              {:.1} packed structures ({} there), {:.2} ms; {} windows; since the last line {} KB of packed structures came and {} of them went, \
@@ -1096,6 +1426,17 @@ impl Memory {
             self.arenas.len(),
             self.arena_pools.len(),
             self.views.len(),
+=======
+            "title memory by address: {} pages ({} MB) in {} arenas, {} copies in all; per frame {:.0} dispatches that read, {:.0} that build, \
+             {:.1} pages that had no copy, {:.1} pages turned down, {:.1} results brought back; {:.0} pages looked at, {:.1} KB changed, \
+             {:.1} packed structures ({} there), {:.2} ms; {} windows; since the last line {} KB of packed structures came and {} of them went, \
+             and pages for constants {}, views written {}, others {}, upload memory {}, faults in all {}; \
+             pages given back as their title memory went {}, cooling {}, free {}",
+            self.pages.len(),
+            (self.pages.len() as u64 * PAGE) >> 20,
+            self.arenas.len(),
+            self.copies.len(),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             s.uses[0] as f64 / frames,
             s.uses[1] as f64 / frames,
             s.faults as f64 / frames,
@@ -1114,13 +1455,54 @@ impl Memory {
             s.came[2],
             s.came[3],
             self.faulted,
+<<<<<<< HEAD
             crate::shadow::by_address_bytes()[0] >> 20,
             crate::shadow::by_address_bytes()[1] >> 20
+=======
+            s.released,
+            self.cooling.len(),
+            self.free.len()
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         );
         self.stats.from = Some((now, self.frame));
     }
 }
 
+<<<<<<< HEAD
+=======
+#[cfg(test)]
+mod reclaim_tests {
+    use super::{Cooling, most_of};
+
+    /// The capacity is 3 GiB unset, in 64 KiB pages, one arena at least.
+    #[test]
+    fn the_capacity_is_read_in_mib() {
+        assert_eq!(most_of(None), 3 << 14);
+        assert_eq!(most_of(Some("3072")), 3 << 14);
+        assert_eq!(most_of(Some(" 1024 ")), 1 << 14);
+        assert_eq!(most_of(Some("1")), 1024, "an arena (64 MiB) at least");
+        assert_eq!(most_of(Some("lots")), 3 << 14);
+    }
+
+    /// A page given back is free again only once the submissions begun or
+    /// queued before it was have all finished.
+    #[test]
+    fn a_page_cools_until_its_submissions_finished() {
+        let mut cooling = Cooling::default();
+        cooling.push(1, 0x1000, 10);
+        cooling.push(1, 0x2000, 12);
+        cooling.push(2, 0x3000, 11);
+        assert!(cooling.ripe(9).is_empty());
+        assert_eq!(cooling.ripe(10), vec![(1, 0x1000)]);
+        assert_eq!(cooling.len(), 2);
+        let mut rest = cooling.ripe(12);
+        rest.sort_unstable();
+        assert_eq!(rest, vec![(1, 0x2000), (2, 0x3000)]);
+        assert_eq!(cooling.len(), 0);
+    }
+}
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// A list with this key ([`HostList::used`]) asks the builder for sizes.
 const SIZES: usize = usize::MAX - (9 << 33);
 
@@ -1241,9 +1623,15 @@ pub(crate) fn ready(
         m.frame = frame;
         m.refused.clear();
         m.take_faults();
+<<<<<<< HEAD
         #[cfg(feature = "diagnostics")]
         m.programs.clear();
         m.look_again();
+=======
+        m.look_again();
+        let ripe = m.cooling.ripe(crate::host::submissions().1);
+        m.free.extend(ripe);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         m.report();
         #[cfg(feature = "diagnostics")]
         m.trace.look(frame);
@@ -1256,12 +1644,17 @@ pub(crate) fn ready(
     if builds && sizes_wait() && asks_size(written, constants, threads) {
         list.first_use(SIZES);
     }
+<<<<<<< HEAD
     while builds && m.free.len() < SPARE && m.pages.len() + m.free.len() < MOST && m.another() {}
     m.stats.uses[usize::from(builds)] += 1;
     #[cfg(feature = "diagnostics")]
     if let Some(program) = list.program_now() {
         m.programs.insert(program);
     }
+=======
+    while builds && m.free.len() < SPARE && m.pages.len() + m.free.len() + m.cooling.len() < most() && m.another() {}
+    m.stats.uses[usize::from(builds)] += 1;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // Once per list and page named: the builder dispatches hundreds of times
     // a frame with the same arguments.
     const READ: usize = usize::MAX - 0x6d;
@@ -1291,13 +1684,20 @@ pub(crate) fn ready(
     }
     let mut came = [held(m) - before, 0, 0, 0];
     for &at in addresses.iter().filter(|&&a| a >= 1 << 32) {
+<<<<<<< HEAD
         let mut in_buf: Option<Option<(u64, u64)>> = None;
         let mut lookup_buf = || *in_buf.get_or_insert_with(|| crate::shadow::in_buffer(at, 1));
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // (Several structures to a page.)
         let mut packed = false;
         if builds
             && list.first_use(usize::MAX - (3 << 33) - (at >> 8) as usize)
+<<<<<<< HEAD
             && lookup_buf().is_none()
+=======
+            && crate::shadow::in_buffer(at, 1).is_none()
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             && m.possible(at / PAGE)
         {
             // What it needs, as far as it is known now; the rest when the
@@ -1315,6 +1715,7 @@ pub(crate) fn ready(
                 }
                 m.bring(at / PAGE, (at + len - 1) / PAGE + 1);
             }
+<<<<<<< HEAD
             // Mark chunks of any already-mapped pages that `land(at)` may update
             // at submit time so `bring_up(list, true)` covers them.
             let land_end = m.packed.get(&at).map_or(VIEW, |p| p.len);
@@ -1323,15 +1724,24 @@ pub(crate) fn ready(
                     m.mark_chunk_dirty(Some(chunk));
                 }
             }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             list.defer_host(move || {
                 if let Some(m) = MEMORY.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     m.land(at);
                 }
             });
+<<<<<<< HEAD
             m.bring_up(list, true);
         }
         if builds && written.contains(&at) && list.first_use(usize::MAX - (4 << 33) - (at >> 2 & 0x7FFF_FFFF) as usize) {
             if let Some((start, len)) = lookup_buf()
+=======
+            m.bring_up(list);
+        }
+        if builds && written.contains(&at) && list.first_use(usize::MAX - (4 << 33) - (at >> 2 & 0x7FFF_FFFF) as usize) {
+            if let Some((start, len)) = crate::shadow::in_buffer(at, 1)
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 && len <= BACK
                 && use_ == (Use::Builds { back: true })
                 && list.first_use(usize::MAX - (5 << 33) - (start >> 2 & 0x7FFF_FFFF) as usize)
@@ -1339,7 +1749,11 @@ pub(crate) fn ready(
                 m.small(list, start, len);
             }
             m.opens(at);
+<<<<<<< HEAD
             if !packed && lookup_buf().is_none() {
+=======
+            if !packed && crate::shadow::in_buffer(at, 1).is_none() {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 #[cfg(feature = "diagnostics")]
                 {
                     let built = m.dump.built.entry(at).or_insert((frame, frame, 0));
@@ -1354,7 +1768,11 @@ pub(crate) fn ready(
             continue;
         }
         let before = held(m);
+<<<<<<< HEAD
         match lookup_buf() {
+=======
+        match crate::shadow::in_buffer(at, 1) {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             Some(_) => {
                 m.ready(at, 1);
                 m.named_in_upload(at);
@@ -1370,8 +1788,13 @@ pub(crate) fn ready(
         *sum += n;
     }
     let key = std::ptr::from_ref(heap) as usize;
+<<<<<<< HEAD
     let (base, made, had) = match m.heaps.get(&key) {
         Some(&(base, made)) => (base, made, true),
+=======
+    let (base, made) = match m.heaps.get(&key) {
+        Some(&run) => run,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         None => {
             // Held for the heap's life: not given back with a list's slots.
             let base = heap.dynamic(COPIES + 1)?;
@@ -1379,6 +1802,7 @@ pub(crate) fn ready(
             for n in 0..=COPIES {
                 heap.null_raw_uav_at(base + n);
             }
+<<<<<<< HEAD
             (base, 0, false)
         }
     };
@@ -1391,6 +1815,16 @@ pub(crate) fn ready(
     if !had || made < view_count {
         m.heaps.insert(key, (base, view_count));
     }
+=======
+            (base, 0)
+        }
+    };
+    for (n, shadow) in m.copies.iter().enumerate().skip(made as usize) {
+        let (_, len) = shadow.span();
+        heap.raw_uav_at(base + 1 + n as u32, &shadow.buffer, 0, len);
+    }
+    m.heaps.insert(key, (base, m.copies.len() as u32));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // Every copy by every list that has come to by-address memory, whoever
     // numbered it: an arena another list made while this one was being
     // recorded was brought up to date by that list's submission alone, which
@@ -1398,6 +1832,7 @@ pub(crate) fn ready(
     // written over by the arena's first upload: in frames that stream much in
     // half of them, run light-8).
     let first_read = list.first_use(READ);
+<<<<<<< HEAD
     let bring_key = (m.views.len() + m.arena_chunks.len())
         .wrapping_mul(1_000_003)
         .wrapping_add(m.dirty_epoch as usize)
@@ -1412,6 +1847,13 @@ pub(crate) fn ready(
         } else {
             list.keep(&m.faults.0);
         }
+=======
+    if list.first_use(usize::MAX - (6 << 33) - m.copies.len()) {
+        m.bring_up(list);
+    }
+    if first_read {
+        list.keep(&m.faults.0);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         #[cfg(feature = "diagnostics")]
         m.dump(list, addresses);
     }
@@ -1422,7 +1864,11 @@ pub(crate) fn ready(
     let directory = &m.directory.1;
     Some(Ready {
         directory: directory.gpu(directory.span().0),
+<<<<<<< HEAD
         faults,
+=======
+        faults: m.faults.2,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         base,
     })
 }
@@ -1592,11 +2038,15 @@ mod dump {
                 }
                 text += &format!("frame {}\n", self.frame);
                 for (page, held) in &self.pages {
+<<<<<<< HEAD
                     let arena = self
                         .arenas
                         .iter()
                         .position(|a| a.1 <= held.at && held.at < a.1 + ARENA as usize)
                         .unwrap_or(usize::MAX);
+=======
+                    let arena = self.arenas.iter().position(|a| a.0 == held.copy).unwrap_or(usize::MAX);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     let at = held.at - self.arenas[arena].1;
                     text += &format!("{:#x} {arena} {at:#x}\n", page * PAGE);
                 }
@@ -1616,15 +2066,24 @@ mod dump {
             self.dump.done = true;
             let Some(host) = host() else { return };
             let mut copies = Vec::new();
+<<<<<<< HEAD
             for (shadow, _) in &self.arenas {
                 let buffer = &shadow.buffer;
                 let offset = shadow.card_offset();
+=======
+            for &(n, _) in &self.arenas {
+                let buffer = &self.copies[n].buffer;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 let Some((to, data)) = host.shared_buffer(ARENA) else { break };
                 // SAFETY: an open list; live buffers of those sizes. The list
                 // has not used the arena yet.
                 unsafe {
                     list.list.ResourceBarrier(&[turn(buffer, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+<<<<<<< HEAD
                     list.list.CopyBufferRegion(&to, 0, buffer, offset, ARENA);
+=======
+                    list.list.CopyBufferRegion(&to, 0, buffer, 0, ARENA);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     list.list.ResourceBarrier(&[turn(buffer, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON)]);
                 }
                 list.keep(&to);
@@ -1663,6 +2122,7 @@ mod tests {
         assert_eq!(packed_len(header(0x8102_0006, 0)), None);
         assert_eq!(packed_len(header(0x8102_0006, 1 << 21)), None);
     }
+<<<<<<< HEAD
 
     #[test]
     fn reserved_arena_pool_maps_chunks_and_copies_roundtrip() {
@@ -1767,4 +2227,6 @@ void main() {
         }
         drop((heap0, heap1, heap20, reserved));
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

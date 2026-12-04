@@ -22,6 +22,7 @@ static MOVED: Mutex<Option<HashMap<(u64, u64), Moved>>> = Mutex::new(None);
 
 /// Offsets `ranges` of the copy of `span` (title address, bytes) went `way`.
 pub(super) fn moved(way: usize, span: (u64, u64), ranges: impl Iterator<Item = (usize, usize)>) {
+<<<<<<< HEAD
     let ranges: Vec<(usize, usize)> = ranges.collect();
     if way == UP || ranges.len() > 1 {
         crate::flashrec::goes(|| {
@@ -30,6 +31,8 @@ pub(super) fn moved(way: usize, span: (u64, u64), ranges: impl Iterator<Item = (
         });
     }
     let ranges = ranges.into_iter();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let mut all = MOVED.lock().unwrap_or_else(|e| e.into_inner());
     let m = all.get_or_insert_with(Default::default).entry(span).or_default();
     // (Thousands of runs lie in one piece, one after the other.)

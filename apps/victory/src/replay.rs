@@ -71,6 +71,7 @@ pub(crate) struct Replay {
     /// One ExecuteCommandLists for the whole frame.
     #[arg(long)]
     one_submit: bool,
+<<<<<<< HEAD
     /// Submissions with no copies of what the CPU wrote before them joined to
     /// the one before, with a full wait between (VICTORY_JOIN_SEND).
     #[arg(long)]
@@ -118,6 +119,8 @@ pub(crate) struct Replay {
     #[arg(long, value_name = "SHARE|recorded[,old][,light=L][,before]")]
     ambient: Option<String>,
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Let copies of what the CPU wrote also overwrite what the card wrote in
     /// the replay (as the recorded commands say).
     #[arg(long)]
@@ -138,6 +141,7 @@ pub(crate) struct Replay {
     /// The system's breadcrumbs after every command (VICTORY_D3D12_DRED=light).
     #[arg(long)]
     breadcrumbs: bool,
+<<<<<<< HEAD
     /// Put bytes over a buffer wherever the capture's copies bring them (its
     /// contents at the start and what the CPU wrote between submissions):
     /// `<resource>:<offset>:<bytes>`, offset and bytes in hexadecimal, the
@@ -145,6 +149,8 @@ pub(crate) struct Replay {
     /// bytes repeats them (repeatable).
     #[arg(long)]
     poke: Vec<String>,
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Run only these lists, by their place in the frame (`3..7`, or `5`);
     /// of the others only barriers.
     #[arg(long)]
@@ -169,12 +175,15 @@ pub(crate) struct Replay {
     /// `<resource>:<offset>:<bytes>` (hexadecimal; repeatable).
     #[arg(long)]
     watch: Vec<String>,
+<<<<<<< HEAD
     /// With --watch: the copies of what the CPU wrote are merged as in a
     /// plain run (words the card wrote in this run kept), not run as
     /// recorded: what the frame's draws read in a run that draws its
     /// picture.
     #[arg(long)]
     watch_merged: bool,
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// With --diverge-picture and one list in --lists: its commands (`0..900`)
     /// and how many are stepped over at a time.
     #[arg(long)]
@@ -215,11 +224,14 @@ pub(crate) struct Replay {
     /// With --flow: heap slots shown from each place named.
     #[arg(long, default_value_t = 40)]
     flow_slots: u32,
+<<<<<<< HEAD
     /// With --flow: these heap slots (of the view heap), as each list's
     /// submission has them, at the list's start (`1,2,3`): views shaders
     /// pick by an index they read, which no table names.
     #[arg(long, value_delimiter = ',')]
     flow_at: Vec<u32>,
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Run the frame once and save textures as pictures in this folder, with
     /// what values they hold (see --texture, --until).
     #[arg(long)]
@@ -282,6 +294,7 @@ pub(crate) struct Replay {
     /// Use the D3D12 debug layer (slow).
     #[arg(long)]
     debug_layer: bool,
+<<<<<<< HEAD
     /// Only make the frame's objects and put their contents back (copies
     /// alone): a first step that runs none of the title's commands.
     #[arg(long)]
@@ -293,6 +306,8 @@ pub(crate) struct Replay {
     /// and `--skip-shader` takes them.
     #[arg(long)]
     names: Option<PathBuf>,
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// `3..7` (both included) or `5`.
@@ -303,6 +318,7 @@ fn range(text: &str) -> Option<(u32, u32)> {
     }
 }
 
+<<<<<<< HEAD
 /// `--reflect`: the share, the most (2), the least (0) and what says the view
 /// is out of doors (1: sky in it or the title's own light; 0: only the
 /// latter, as when looking down; -1: nothing), and whether that counts only
@@ -344,12 +360,15 @@ fn ambient_set(text: &str) -> Result<play::AmbientEdit> {
     Ok(edit)
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Two numbers with `by` between them.
 fn pair(text: &str, by: char) -> Option<(u32, u32)> {
     let (a, b) = text.split_once(by)?;
     Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
 }
 
+<<<<<<< HEAD
 /// `--poke <resource>:<offset>:<bytes>[*<n>]` (offset and bytes in
 /// hexadecimal, bytes in memory order).
 fn poke(text: &str) -> Option<play::Poke> {
@@ -372,6 +391,8 @@ fn poke(text: &str) -> Option<play::Poke> {
     Some(play::Poke { res, at, bytes: one.repeat(times) })
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub(crate) fn run(r: Replay) -> Result<()> {
     if let Some(text) = &r.dump {
         for line in play::dump(&r.folder, text)? {
@@ -385,10 +406,14 @@ pub(crate) fn run(r: Replay) -> Result<()> {
     }
     if let Some(text) = &r.flow {
         let lists = range(text).with_context(|| format!("--flow {text}"))?;
+<<<<<<< HEAD
         return play::look::flow(&r.folder, lists, r.flow_draws, r.flow_slots, &r.flow_at, &mut |line| println!("{line}"));
     }
     if let Some(known) = &r.names {
         return names(&r.folder, known);
+=======
+        return play::look::flow(&r.folder, lists, r.flow_draws, r.flow_slots, &mut |line| println!("{line}"));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
     if let Some(into) = &r.retranslate {
         return retranslate(&r.folder, into, r.view_limit, r.raw_views);
@@ -426,6 +451,7 @@ pub(crate) fn run(r: Replay) -> Result<()> {
         batch_clamps: r.batch_clamps,
         skip_hash_passes: r.skip_hash_passes,
         one_submit: r.one_submit,
+<<<<<<< HEAD
         join_quiet: r.join_quiet,
         join_parts: r.join_parts,
         join_clamps: r.join_clamps,
@@ -435,6 +461,8 @@ pub(crate) fn run(r: Replay) -> Result<()> {
         ambient_depth: r.ambient_depth,
         ambient: r.ambient.as_deref().map(ambient_set).transpose()?,
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         merge: !r.no_merge,
         wait_all: r.wait_all,
         wait_lists: r.wait_lists,
@@ -448,6 +476,7 @@ pub(crate) fn run(r: Replay) -> Result<()> {
         compare: r.compare,
         debug: r.debug_layer,
         breadcrumbs: r.breadcrumbs,
+<<<<<<< HEAD
         pokes: r
             .poke
             .iter()
@@ -461,6 +490,9 @@ pub(crate) fn run(r: Replay) -> Result<()> {
         }
         return Ok(());
     }
+=======
+    };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if let Some(text) = &r.slots {
         let (list, command) = text
             .split_once(':')
@@ -567,7 +599,10 @@ pub(crate) fn run(r: Replay) -> Result<()> {
             lists,
             roots: r.roots,
             wait_all: options.wait_all,
+<<<<<<< HEAD
             merged: r.watch_merged,
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             options: options.clone(),
         };
         let mut player = play::Player::load(&r.folder, &options)?;
@@ -597,6 +632,7 @@ pub(crate) fn run(r: Replay) -> Result<()> {
     Ok(())
 }
 
+<<<<<<< HEAD
 /// Writes the capture's `names.txt` from the containers of a
 /// `known-shaders.bin` (entries of a stage byte, a 32-byte hash, a length
 /// and the container).
@@ -680,6 +716,8 @@ fn traces_rays(container: &[u8]) -> bool {
     })
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Translates the capture's shaders into `into`.
 fn retranslate(folder: &std::path::Path, into: &std::path::Path, view_limit: u32, raw_views: u32) -> Result<()> {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -692,11 +730,15 @@ fn retranslate(folder: &std::path::Path, into: &std::path::Path, view_limit: u32
         .map(|w| w.1.as_str())
         .filter(|h| !kept.join(format!("{h}.cdxil")).exists())
         .collect();
+<<<<<<< HEAD
     // `VICTORY_RETRANSLATE_KEPT=1`: only the containers kept beside the
     // capture (a second translation with other switches; the title's files
     // are not read again for the few that are in none of them).
     let kept_only = std::env::var_os("VICTORY_RETRANSLATE_KEPT").is_some_and(|v| v == "1");
     if !missing.is_empty() && !kept_only {
+=======
+    if !missing.is_empty() {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         println!("{} of {} containers are looked for in the title's files", missing.len(), wanted.len());
         for root in crate::default_paths(Vec::new())? {
             for entry in walkdir::WalkDir::new(root).into_iter().filter_map(std::result::Result::ok) {
@@ -716,6 +758,7 @@ fn retranslate(folder: &std::path::Path, into: &std::path::Path, view_limit: u32
         }
     }
     println!("{} containers not found", missing.len());
+<<<<<<< HEAD
     if let Ok(host) = victory_shader::emit::host::Host::new(false) {
         let (lanes, rdna) = host.translation_caps().unwrap_or((64, true));
         victory_shader::emit::set_host_max_wave(lanes);
@@ -726,6 +769,12 @@ fn retranslate(folder: &std::path::Path, into: &std::path::Path, view_limit: u32
         victory_shader::emit::set_host_max_wave(64);
         victory_shader::emit::set_host_rdna(true);
     }
+=======
+    // (`VICTORY_HOST_WAVE=32`: as for a host of 32-lane waves; `VICTORY_HOST_RDNA=0`: not AMD's.)
+    let wave = std::env::var("VICTORY_HOST_WAVE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(64);
+    victory_shader::emit::set_host_max_wave(wave);
+    victory_shader::emit::set_host_rdna(std::env::var_os("VICTORY_HOST_RDNA").is_none_or(|v| v != "0"));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     victory_shader::emit::set_view_heap_limit(view_limit);
     victory_shader::emit::set_raw_views(raw_views);
     let all: Vec<_> = wanted.iter().collect();
@@ -763,6 +812,7 @@ mod tests {
         assert_eq!(super::pair("12", ','), None);
         assert_eq!(super::range("1..x"), None);
     }
+<<<<<<< HEAD
 
     #[test]
     fn program_names() {
@@ -782,4 +832,6 @@ mod tests {
         assert_eq!(super::poke("7:10"), None, "no bytes");
         assert_eq!(super::poke("x:10:ff"), None);
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

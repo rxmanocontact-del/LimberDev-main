@@ -21,7 +21,10 @@ use windows::core::Interface;
 const SUBMITS: usize = 30;
 const CALLS: usize = 40_000;
 const VIEWS: u32 = 1_500_000;
+<<<<<<< HEAD
 const PORTABLE_VIEWS: u32 = 1_000_000;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 fn buffer(device: &ID3D12Device, kind: u32, size: u64) -> (ID3D12Resource, *mut u8) {
     let (heap, state, flags) = match kind {
@@ -184,6 +187,7 @@ impl Big {
                     (a, l)
                 })
                 .collect();
+<<<<<<< HEAD
             let make_views = |count: u32| -> windows::core::Result<ID3D12DescriptorHeap> {
                 device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                     Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
@@ -196,6 +200,16 @@ impl Big {
                 Ok(heap) => (heap, VIEWS),
                 Err(_) => (make_views(PORTABLE_VIEWS).unwrap(), PORTABLE_VIEWS),
             };
+=======
+            let views: ID3D12DescriptorHeap = device
+                .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    NumDescriptors: VIEWS,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                })
+                .unwrap();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let step = device
                 .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
                 as usize;
@@ -209,7 +223,11 @@ impl Big {
                     )
                 })
                 .collect();
+<<<<<<< HEAD
             for i in 0..view_count as usize {
+=======
+            for i in 0..VIEWS as usize {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 let at = D3D12_CPU_DESCRIPTOR_HANDLE {
                     ptr: start + i * step,
                 };

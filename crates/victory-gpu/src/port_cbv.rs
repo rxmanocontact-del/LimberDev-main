@@ -38,6 +38,7 @@ pub(crate) fn on() -> bool {
 }
 
 /// Whether a table's constant buffer in title memory in place is given to the
+<<<<<<< HEAD
 /// card where it is (on with the port when the host heap holds raw twins;
 /// `VICTORY_PORT_CBV_PLACE=0`: copied as before, and read through the raw twin
 /// all the same). On hosts capped at 1,000,000 views (NVIDIA), `raw_views()`
@@ -62,10 +63,19 @@ pub(crate) fn in_place_on() -> bool {
 /// afresh are counted by why ([`Afresh`], the frame line).
 pub(crate) fn tables_on() -> bool {
     in_place_on() && crate::toggled!("VICTORY_PORT_CBV_TABLES")
+=======
+/// card where it is (on with the port; `VICTORY_PORT_CBV_PLACE=0`: copied as
+/// before, and read through the raw twin all the same). With
+/// `VICTORY_AB=<s>,VICTORY_PORT_CBV_PLACE` (diagnostics builds) on and off
+/// while the title runs: both sides measured in one run.
+pub(crate) fn in_place_on() -> bool {
+    on() && crate::toggled!("VICTORY_PORT_CBV_PLACE")
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Since the last line: tables' constant buffers given in place, their bytes;
 /// copied as before because not in place, because not on 16 bytes; title
+<<<<<<< HEAD
 /// slots' constant buffers whose twin is a raw view; tables with constant
 /// buffers that kept the title's slots ([`tables_on`]).
 static STATS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
@@ -109,6 +119,10 @@ pub(crate) fn table_direct() {
 pub(crate) fn table_afresh(why: Afresh) {
     AFRESH[why as usize].fetch_add(1, Relaxed);
 }
+=======
+/// slots' constant buffers whose twin is a raw view.
+static STATS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 /// A table's constant buffer of `size` bytes was given in place.
 pub(crate) fn in_place(size: u32) {
@@ -139,21 +153,30 @@ pub(crate) fn log(frames: f64) {
         return;
     }
     let s: Vec<f64> = STATS.iter().map(|s| s.swap(0, Relaxed) as f64 / frames.max(1e-9)).collect();
+<<<<<<< HEAD
     let afresh: Vec<f64> = AFRESH.iter().map(|s| s.swap(0, Relaxed) as f64 / frames.max(1e-9)).collect();
     let why: Vec<String> = AFRESH_NAMES.iter().zip(&afresh).filter(|(_, n)| **n >= 0.5).map(|(name, n)| format!("{name} {n:.0}")).collect();
     tracing::info!(
         "renderer port 5 (VICTORY_PORT_CBV=1) per frame: {:.0} tables' constant buffers read by the card in place ({:.1} KB not copied, \
          no step at submission); copied as before: {:.0} not in place, {:.0} not on 16 bytes; {:.0} title slots' constant buffers with a raw twin; \
          draws' tables with constant buffers: {:.0} kept the title's slots, {:.0} made afresh (VICTORY_PORT_CBV_TABLES: {}){}",
+=======
+    tracing::info!(
+        "renderer port 5 (VICTORY_PORT_CBV=1) per frame: {:.0} tables' constant buffers read by the card in place ({:.1} KB not copied, \
+         no step at submission); copied as before: {:.0} not in place, {:.0} not on 16 bytes; {:.0} title slots' constant buffers with a raw twin",
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         s[0],
         s[1] / 1024.0,
         s[2],
         s[3],
         s[4],
+<<<<<<< HEAD
         s[5],
         afresh.iter().sum::<f64>(),
         if tables_on() { "on" } else { "off" },
         if why.is_empty() { String::new() } else { format!(", afresh because {}", why.join(", ")) },
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     );
 }
 

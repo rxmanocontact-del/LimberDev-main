@@ -40,6 +40,7 @@ fn add(what: usize) {
     DONE[what].fetch_add(1, Relaxed);
 }
 
+<<<<<<< HEAD
 /// A switch that is off unless its variable is `1` (or `VICTORY_AB` names it:
 /// on and off while the title runs).
 macro_rules! asked_for {
@@ -62,12 +63,18 @@ macro_rules! asked_for {
     }};
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn copies_on() -> bool {
     #[cfg(test)]
     if ON_IN_TEST.get() {
         return true;
     }
+<<<<<<< HEAD
     asked_for!("VICTORY_COPY_BESIDE")
+=======
+    crate::asked_for!("VICTORY_COPY_BESIDE")
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 fn stores_on() -> bool {
@@ -75,7 +82,11 @@ fn stores_on() -> bool {
     if ON_IN_TEST.get() {
         return true;
     }
+<<<<<<< HEAD
     asked_for!("VICTORY_STORE_BESIDE")
+=======
+    crate::asked_for!("VICTORY_STORE_BESIDE")
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 #[cfg(test)]
@@ -270,6 +281,7 @@ fn learn(rip: usize, same: bool, can_look: bool) {
     if !same || !can_look || stayed != 256 || changed * 4 > stayed {
         return;
     }
+<<<<<<< HEAD
     // (Nothing more once the file has been refused.)
     if std::env::var_os("VICTORY_WRITE_SITES").is_none()
         || SITES_FILE.get().is_some_and(Option::is_none)
@@ -283,22 +295,38 @@ fn learn(rip: usize, same: bool, can_look: bool) {
         else {
             return;
         };
+=======
+    let Some(file) = std::env::var_os("VICTORY_WRITE_SITES") else {
+        return;
+    };
+    // (Not here, under a fault of the title's.)
+    std::thread::spawn(move || {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let Some((image, offset)) = place(rip) else {
             return;
         };
         use std::io::Write;
         let line = format!("{image} {offset:x}\n");
+<<<<<<< HEAD
         let known = std::fs::read_to_string(file).unwrap_or_default();
         if known.lines().any(|l| l.starts_with(line.trim_end())) {
             return;
         }
         if let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(file) {
+=======
+        let known = std::fs::read_to_string(&file).unwrap_or_default();
+        if known.lines().any(|l| l.starts_with(line.trim_end())) {
+            return;
+        }
+        if let Ok(mut file) = std::fs::OpenOptions::new().append(true).create(true).open(&file) {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let _ = file.write_all(line.as_bytes());
         }
         tracing::info!(image, offset = format_args!("{offset:#x}"), stayed, changed, "a write of the title's that mostly changes nothing, noted");
     });
 }
 
+<<<<<<< HEAD
 /// The file `VICTORY_WRITE_SITES` names, once looked at: `None` if it may not
 /// be written.
 static SITES_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
@@ -315,6 +343,8 @@ fn outside_repo(file: std::path::PathBuf) -> Option<std::path::PathBuf> {
     }
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The file name of the image `address` is in, and where in it.
 fn place(address: usize) -> Option<(String, usize)> {
     use windows_sys::Win32::System::LibraryLoader::{
@@ -438,6 +468,7 @@ mod tests {
         assert!(!overlap(10 * B + 5, 12 * B, 8) && !overlap(10 * B, 9 * B, B));
         assert!(overlap(10 * B, 9 * B, B + 1));
     }
+<<<<<<< HEAD
 
     #[test]
     fn sites_are_not_written_into_the_source_tree() {
@@ -447,4 +478,6 @@ mod tests {
         let outside = tmp.path().join("victory.txt");
         assert_eq!(outside_repo(outside.clone()), Some(outside));
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

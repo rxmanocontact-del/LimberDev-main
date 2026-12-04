@@ -44,6 +44,7 @@ pub(crate) fn on(bit: u32) -> bool {
     BITS.load(Relaxed) >> bit & 1 != 0
 }
 
+<<<<<<< HEAD
 /// The switches that are on now, a bit each (0 without `VICTORY_AB`).
 pub(crate) fn bits() -> u32 {
     BITS.load(Relaxed)
@@ -57,6 +58,8 @@ pub(crate) fn label(bits: u32) -> String {
     })
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// What the run has seen of the phase under way.
 struct Phase {
     started: std::time::Instant,

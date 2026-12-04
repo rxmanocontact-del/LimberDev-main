@@ -47,7 +47,40 @@ pub(crate) fn listed(n: u64) -> bool {
     });
     let first = WORLD.load(std::sync::atomic::Ordering::Relaxed);
     let after = n.wrapping_sub(first);
+<<<<<<< HEAD
     named || first != u64::MAX && ([2, 6, 30, 80].contains(&after) || also.contains(&after))
+=======
+    named
+        || n == F9_FRAME.load(std::sync::atomic::Ordering::Relaxed)
+        || first != u64::MAX && ([2, 6, 30, 80].contains(&after) || also.contains(&after))
+}
+
+/// The frame F9 asked for (with a capture folder): treated as listed.
+static F9_FRAME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+
+/// At the present of `frame`, with a capture folder: F9 pressed (our window in front) asks for
+/// frame + 2, the first one recorded wholly after the press.
+fn poll_f9(frame: u64) {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F9};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    static DOWN: AtomicBool = AtomicBool::new(false);
+    if folder().is_none() {
+        return;
+    }
+    // SAFETY: a plain query.
+    let down = unsafe { GetAsyncKeyState(i32::from(VK_F9)) } < 0;
+    if DOWN.swap(down, Relaxed) || !down {
+        return;
+    }
+    let mut process = 0;
+    // SAFETY: plain queries; room for the answer.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+    if process == std::process::id() {
+        F9_FRAME.store(frame + 2, Relaxed);
+        tracing::info!(frame = frame + 2, "F9: this frame and its targets are captured");
+    }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// With a capture folder, for the frames [`listed`]: `what` is added to
@@ -126,6 +159,10 @@ static WORLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u
 /// At the present of `frame`: the draws run on the host so far.
 pub(crate) fn frame_drew(frame: u64, drawn: u64) {
     use std::sync::atomic::Ordering::Relaxed;
+<<<<<<< HEAD
+=======
+    poll_f9(frame);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let before = LAST.swap(drawn, Relaxed);
     if world_on()
@@ -462,11 +499,27 @@ fn dump_one(
             };
             tracing::info!(?resource, depths = ?most(depths), top_bytes = ?most(tops), "24-bit depth plane values (value, texels)");
         }
+<<<<<<< HEAD
         if let Some(rgba) = to_rgba(f.Format.0 as u32, f.Width as usize, f.Height as usize, pitch, rows) {
             let name = format!(
                 "frame-{frame}-{i:02}-{resource:?}-{}x{}-f{}",
                 d.Width, d.Height, d.Format.0
             );
+=======
+        let name = format!(
+            "frame-{frame}-{i:02}-{resource:?}-{}x{}-f{}",
+            d.Width, d.Height, d.Format.0
+        );
+        // `VICTORY_DUMP_RAW=1`: the rows as read back too (`<name>-pitch<p>.raw`), for the values the
+        // PNG's normalization hides; targets up to 1500 texels wide.
+        if f.Width <= 1500
+            && std::env::var_os("VICTORY_DUMP_RAW").is_some_and(|v| v == "1")
+            && let Some(folder) = folder()
+        {
+            let _ = std::fs::write(folder.join(format!("{name}-pitch{pitch}.raw")), rows);
+        }
+        if let Some(rgba) = to_rgba(f.Format.0 as u32, f.Width as usize, f.Height as usize, pitch, rows) {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             save_as(&name, f.Width, f.Height, f.Width as usize * 4, false, &rgba);
         } else {
             tracing::info!(format = f.Format.0, ?resource, "target not dumped: format");
@@ -557,10 +610,17 @@ fn small_float(bits: u32, man: u32) -> f32 {
     }
 }
 
+<<<<<<< HEAD
 /// Converts host-format rows to opaque 8-bit RGBA for the RGB dump. Byte
 /// colors and packed 16-bit BGR use their full channel range. Other formats
 /// scale to the highest finite value, with single channels shown in grey
 /// from their lowest to highest value. Returns `None` for unhandled formats.
+=======
+/// Rows of a host format as 8-bit RGBA: 8-bit color as is, everything else
+/// as channel values scaled so the largest finite one is white (single
+/// channels: lowest black, highest white, as grey). `None` for formats not
+/// handled.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn to_rgba(format: u32, w: usize, h: usize, pitch: usize, rows: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(w * h * 4);
     let px = |x: usize, y: usize, n: usize| &rows[y * pitch + x * n..][..n];
@@ -588,6 +648,7 @@ fn to_rgba(format: u32, w: usize, h: usize, pitch: usize, rows: &[u8]) -> Option
             }
             return Some(out);
         }
+<<<<<<< HEAD
         // B5G6R5, B5G5R5A1 and B4G4R4A4 store blue in the low bits.
         85 | 86 | 115 => {
             let (rb_bits, green_bits) = match format {
@@ -612,6 +673,8 @@ fn to_rgba(format: u32, w: usize, h: usize, pitch: usize, rows: &[u8]) -> Option
             }
             return Some(out);
         }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         23..=25 | 89 => (4, Box::new(move |b| {
             let v = u32_at(b, 0);
             [(v & 0x3ff) as f32, (v >> 10 & 0x3ff) as f32, (v >> 20 & 0x3ff) as f32]
@@ -872,6 +935,7 @@ mod tests {
         assert_eq!(super::crc32(b"IEND"), 0xae42_6082);
     }
 
+<<<<<<< HEAD
     #[test]
     fn packed_bgr_targets_preserve_color_and_skip_row_padding() {
         // Each 2x2 target has red, green, blue and a mixed color. The first
@@ -894,6 +958,8 @@ mod tests {
         }
     }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// R16G16B16A16_UNORM is integers, not half floats; 89 is 10:10:10:2,
     /// not B8G8R8A8.
     #[test]

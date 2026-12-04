@@ -66,15 +66,23 @@ shaders and emulates the one instruction.
 ## The structures (from dumps of the arenas, `VICTORY_MEMORY_DUMP`)
 
 - Header, 64 bytes: dword 0 the version 6 in the low half and marks in the high
+<<<<<<< HEAD
   (0x8000 bottom level, 0x4 updateable, 0x2 built offline, 0x100 still packed;
   names per the SDK traversal code, see `xbox-api-notes.md`),
+=======
+  (0x8000 bottom level, 0x4 compacted, 0x2 rehydrated, 0x100 still packed),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
   dword 1 the size in 64-byte nodes, 3 the number of elements, 4-9 the bounds,
   10 the offset of the box nodes, 12 the root's node pointer, 13 the offset of
   the elements, 14 the offset of the parent table (from the header; the static
   ones' index counts the leaves too, so it is negative).
 - An instance is 128 bytes at the top level's offset 13: a 3x4 matrix in dwords
+<<<<<<< HEAD
   0-11, id and mask, flags, the root pointer (bit 30, "scaled local space", set
   for static ones), the
+=======
+  0-11, id and mask, flags, the root pointer (bit 30 set for static ones), the
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
   bottom level's address in 256-byte units.
 - The static world's structures are shipped **packed ("dehydrated")** and
   unpacked in place, once, by DecompressHeader, Box32/Box16Rehydration and
@@ -97,6 +105,7 @@ after it was given them as an unordered access view.
 | `VICTORY_BVH_FENCES=0` | no fences around the builder's buffer atomics (beloooo's 72e748ea has them too) |
 | `VICTORY_BVH_SIZES_WAIT=1` | submissions that ask for structures' sizes are waited for (off: no help, slow) |
 | `VICTORY_BVH_BOUNDS=0` | the builder's accesses are not bounded |
+<<<<<<< HEAD
 | `VICTORY_BVH_TRACE=1` | logs what sizes are asked, when they came, and the copies (diagnostics) |
 | `VICTORY_BVH_QUARANTINE=1` | nothing it stores comes back to title memory |
 | `VICTORY_MEMORY_CARD_MB` | the most of it on the card (4096) |
@@ -107,6 +116,18 @@ after it was given them as an unordered access view.
 | `VICTORY_RT_STAMPS=1` | timestamps around every builder and structure-reading dispatch in an ordinary run: the card's ms a frame of each, with the costliest programs, every 5 s (diagnostics; `host/rtstamps.rs`) |
 | `VICTORY_BVH_PAGE_REUSE=0` | the node test looks the second half of a 128-byte box node up in the directory again, as before (default: read through the first half's copy unless the node crosses a 64 KiB page; a translation change) |
 | `VICTORY_UPLOAD_LOW=0` | lists' upload memory above 2^40, as before (view heaps for lists without one are now always lent) |
+=======
+| `VICTORY_BVH_TRACE=1` | logs what sizes are asked, when they came, and the copies (diagnostics); every 600 frames a line "bvh trace summary" counts, for the whole run, the copies made while the size's place held another value and the copies that land on another |
+| `VICTORY_BVH_TRACE=1` | logs what sizes are asked, when they came, and the copies (diagnostics) |
+| `VICTORY_BVH_SIZE_ANSWER=0` | leaves compacted-size slots to the builder's own late store (on by default) |
+| `VICTORY_BVH_QUARANTINE=1` | nothing it stores comes back to title memory |
+| `VICTORY_RT_FAULT_MB` | the budget for pages taken by faults (1024 MiB) |
+| `VICTORY_RT_FAULT_KEEP=0` | keep the old, once-only count of 2048 faulted pages |
+| `VICTORY_MEMORY_CARD_MB` | the most of it on the card (4096) |
+| `VICTORY_MEMORY_OWNED=0` | the kernel is asked what was written in the arenas and the directory, as before (on: `memory.rs` tells its own writes) |
+| `VICTORY_MEMORY_DUMP=<folder>` | a file `go` there writes the arenas out (diagnostics) |
+| `VICTORY_UPLOAD_LOW=0`, `VICTORY_LENT_HEAP=0` | lists' upload memory above 2^40, no view heap for lists without one, as before |
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 Every ten seconds the log has a line "title memory by address: ..." with pages,
 dispatches, faults and what came.
@@ -121,7 +142,34 @@ dispatches, faults and what came.
   slot held before, another structure's size, and the copy wrote over the
   neighbours. Waiting for a submission that asks (`VICTORY_BVH_SIZES_WAIT=1`)
   did not mend it and costs some 20 ms a frame (light-15): the title asks in
+<<<<<<< HEAD
   every frame, and what it read was as old as before. Open.
+=======
+  every frame, and what it read was as old as before. Open. With
+  `VICTORY_THIN` the title's submit calls return at once
+  (`VICTORY_ASYNC_SUBMIT`) and the title runs up to a frame ahead of our
+  submitting thread, so a wait there comes after the title has read the slot;
+  the slot is reused by the next frame's asking, and the title reads it in
+  the same frame. Holding the title at its present did not change it;
+  holding its submit of the asking list until the size had landed gave up
+  (30-150 ms): the asking submission is not sent while the title is held,
+  and it runs behind the frame before on the one host queue (runs of
+  2026-11-28, RTX 5080, the summary line of `VICTORY_BVH_TRACE`: hundreds of
+  copies landing on others right after loading and at cutscene changes, next
+  to none in a steady scene).
+- Dynamic structures could overlap each other (8 of 65 good in run light-10,
+  48 of 275 in light-15): the title asks for a new structure's compacted
+  size, reads it one or two frames later without looking whether it is there,
+  takes memory of that size and has the structure copied into it. Our
+  submissions land late, so it could read another structure's size. With
+  `VICTORY_BVH_SIZE_ANSWER` (on unless `0`), the builder's prebuild and
+  batched-build methods are watched and its own maximum size for those inputs
+  is in the slot when the title reads it. A slot that holds such an answer
+  keeps it against the builder's late store until the title asks for another
+  kind of information there. Waiting for a submission that asks
+  (`VICTORY_BVH_SIZES_WAIT=1`) did not mend it and cost some 20 ms a frame
+  (light-15).
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 - What a structure that was written over says of its size sent the builder's
   copy of it through gigabytes of other structures; bounded now
   (`VICTORY_BVH_BOUNDS`). Pages touched that are not there: 2,500 a frame
@@ -137,7 +185,13 @@ dispatches, faults and what came.
   to give a table of addresses by slot). The title did not create them in any
   run so far.
 - An access to a page that is not there is lost (a read gives zero, a store is
+<<<<<<< HEAD
   dropped).
+=======
+  dropped). Pages taken by faults are now kept under a byte budget: the oldest
+  that no structure owns and no shader has looked at lately go back first, so
+  later faults can still be mapped.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 - Not publicly documented, and assumed: the instruction's rounding, the order
   of two boxes entered at the same distance, and the result for a ray exactly
   through an edge.
@@ -154,6 +208,7 @@ traces, the light visible surfaces send out (`CS_CacheScreenSpaceRadiance`,
 points, each cell weighted by the share of the surroundings it covers, as a
 directional value; each pixel takes it between the points by depth, with its
 normal and a shade in creases. So level and tint follow the hour, the room and
+<<<<<<< HEAD
 its lamps.
 
 The estimate is only what the screen shows: out of doors, looking down at the
@@ -183,6 +238,9 @@ the fill light away from it by 51 % with the rule before (`,before`) and
 by 4.5 % now, while next to it the fill light still rises (0.018 to 0.032).
 The bright cells already in view count for less too: the fill light there
 is 13 % lower than before without the added region.
+=======
+its lamps. What the program left counts up to four times the estimate.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 Where it can be put, and the crease shade, are beloooo's (VIctory-Belobug-AMD
 06031237, 4f45ab88, cd9f78ce); `VICTORY_AMBIENT=constant:<level>` is that
@@ -192,13 +250,18 @@ fork's constant.
 |---|---|
 | `VICTORY_AMBIENT=<share>` | the estimate, 1 all of it (unset: the title's own) |
 | `VICTORY_AMBIENT=constant:<level>` | the same light everywhere |
+<<<<<<< HEAD
 | `VICTORY_AMBIENT_CAMERA` | on: read each view's near plane and vertical field of view from its view constants; `0` or `off`: fixed 0.1 m and 0.45 as before |
 | `VICTORY_AMBIENT_SHADE=<strength>,<metres>` | the creases (1,0.3 with real camera; 1,0.6 with `VICTORY_AMBIENT_CAMERA=0`) |
 | `VICTORY_AMBIENT_ALPHA=<multiple>` | bounds the alpha light froxels (`CS_SpatialFilterAlpha`, glass, smoke, particles, haze) indoors to a multiple of the light around, leaving outdoors, windows and zeros alone (default/on: 2; `0` or `off`: off) |
+=======
+| `VICTORY_AMBIENT_SHADE=<strength>,<metres>` | the creases (1,0.6) |
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 | `VICTORY_AMBIENT_AIR=<multiple>` | what the air scatters is bounded by a multiple of the light around (off: the brown veil in the day room stays with it, light-14) |
 
 It is off while the builder runs.
 
+<<<<<<< HEAD
 ### Reflections
 
 What surfaces reflect is one image of the picture's size (R9G9B9E5; capture-2
@@ -284,6 +347,8 @@ The frame replayer puts it into a capture recorded with `VICTORY_AMBIENT`:
 `victory replay <capture> --reflect <share>[,<most>[,<least>[,<outdoors>[,<skylit>]]]]`,
 with `--ambient-depth 688` for captures made before the depth fix.
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 ## Where to look
 
 - `crates/victory-shader/src/bvh.rs`: the reference for the node test.

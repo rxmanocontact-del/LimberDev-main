@@ -277,7 +277,11 @@ impl Player {
             .map(|i| (all[i * 3 + 2], i))
             .filter(|w| w.0 > 0)
             .collect();
+<<<<<<< HEAD
         worst.sort_by_key(|a| std::cmp::Reverse(a.0));
+=======
+        worst.sort_by_key(|w| std::cmp::Reverse(w.0));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         for (n, i) in worst.into_iter().take(8) {
             let (id, at, len) = calls[i];
             out.push(format!(

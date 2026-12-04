@@ -19,8 +19,12 @@ extern "system" fn create_device(
 ) -> HRESULT {
     victory_gpu::resource::use_allocator(super::xmem::XMemAlloc, super::xmem::XMemFree);
     victory_gpu::resource::use_page_mapper(super::xmem::map_alias);
+<<<<<<< HEAD
     // (In the call, or beside it with VICTORY_ASYNC_ALIAS=1.)
     victory_gpu::resource::use_many_page_mapper(super::xmem::map_aliases_later);
+=======
+    victory_gpu::resource::use_many_page_mapper(super::xmem::map_aliases);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     #[cfg(windows)]
     victory_gpu::on_failure(host_gpu_failed);
     device::create(adapter, parameters, iid, out)
@@ -32,7 +36,10 @@ extern "system" fn create_device(
 fn host_gpu_failed(what: &str) -> ! {
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
     victory_loader::log_crash(&format!("VIctory: host GPU failure: {what}"));
+<<<<<<< HEAD
     victory_gpu::pipeline::known::flush_on_gpu_failure();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     const DXGI_ERROR_DEVICE_REMOVED: u32 = 0x887A_0005;
     // SAFETY: ends our own process.
     unsafe { TerminateProcess(GetCurrentProcess(), DXGI_ERROR_DEVICE_REMOVED) };
@@ -53,6 +60,7 @@ pub fn precompile(container: &[u8]) -> Result<bool, String> {
     }
 }
 
+<<<<<<< HEAD
 /// Of the cached translations met since the start: those an earlier build
 /// of the translator made, those translated again, and those that came out
 /// different (`victory_gpu::shader_cache`).
@@ -67,6 +75,8 @@ pub fn stale_shaders() -> (u64, u64, u64) {
     }
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The fork's offline warm-up (`victory translate --warm`), by
 /// [`precompile`]: whether it was translated now.
 pub fn warm_shader(container: &[u8]) -> Result<bool, String> {
@@ -81,6 +91,7 @@ pub fn warm_shader(container: &[u8]) -> Result<bool, String> {
     }
 }
 
+<<<<<<< HEAD
 /// Current shader translation cache build key (hex), including active
 /// environment flags and host GPU capabilities.
 pub fn translation_key() -> String {
@@ -94,6 +105,8 @@ pub fn translation_key() -> String {
     }
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Keeps the host's translations of the title's shaders in `dir` (a
 /// folder of the cache) across runs, and its compiled pipelines beside it
 /// (`pipelines`).

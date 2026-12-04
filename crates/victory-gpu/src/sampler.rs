@@ -82,6 +82,7 @@ impl Fields {
     }
 }
 
+<<<<<<< HEAD
 /// Maps a console address mode to host D3D12. 1 to 5 are the host's own.
 /// The gen9 header adds three border variants (`d3d12_xs.h`,
 /// `D3D12_TEXTURE_ADDRESS_MODE`): 6 half border, 7 mirror once then border,
@@ -97,6 +98,12 @@ fn address_mode(mode: u32) -> D3D12_TEXTURE_ADDRESS_MODE {
         1..=5 => D3D12_TEXTURE_ADDRESS_MODE(mode as i32),
         MIRROR_ONCE_BORDER | MIRROR_ONCE_HALF_BORDER => D3D12_TEXTURE_ADDRESS_MODE_MIRROR_ONCE,
         // Half border (6) among them.
+=======
+/// Maps a console address mode (`1..=5`) to host D3D12, falling back to `CLAMP`.
+fn address_mode(mode: u32) -> D3D12_TEXTURE_ADDRESS_MODE {
+    match mode {
+        1..=5 => D3D12_TEXTURE_ADDRESS_MODE(mode as i32),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         _ => D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
     }
 }
@@ -237,6 +244,7 @@ mod tests {
         );
         assert_eq!(d.ComparisonFunc, D3D12_COMPARISON_FUNC_LESS_EQUAL);
     }
+<<<<<<< HEAD
 
     /// The console's own border modes (6 to 8) become what immediate
     /// samplers of the same hardware modes become; unknown ones clamp.
@@ -256,4 +264,6 @@ mod tests {
         w[6] = 6;
         assert_eq!(console(&w).AddressU, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

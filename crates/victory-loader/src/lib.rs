@@ -22,6 +22,7 @@
 //!    on, pass every thread start and end on to the attached images.
 
 #[cfg(windows)]
+<<<<<<< HEAD
 pub mod console_insn;
 pub mod constant_ring;
 mod crash;
@@ -44,6 +45,14 @@ pub mod settings_hook;
 pub mod stream_pump;
 pub mod submit_merge;
 pub mod title_quality;
+=======
+mod console_insn;
+mod crash;
+pub mod frame_rate;
+pub mod prepare;
+pub(crate) mod publish;
+pub mod resolve;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(all(windows, feature = "diagnostics"))]
 mod profile;
 #[cfg(all(windows, feature = "diagnostics"))]
@@ -53,6 +62,7 @@ mod threads;
 #[cfg(windows)]
 mod thunks;
 #[cfg(windows)]
+<<<<<<< HEAD
 pub mod tls;
 /// The title's TLS index and its rewritten TLS-array loads, for code of
 /// ours that reads the title's thread-local data or compares its code.
@@ -61,14 +71,26 @@ pub use tls::{image_tls_index, is_redirected_load, is_tls_load, redirect_code, s
 #[cfg(windows)]
 pub mod write_sites;
 #[cfg(windows)]
+=======
+mod tls;
+#[cfg(windows)]
+pub mod write_sites;
+#[cfg(windows)]
+pub mod keyboard_events;
+pub mod working_set;
+#[cfg(windows)]
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 mod windows;
 
 #[cfg(windows)]
 pub use crash::{
     locate, log_crash, log_crashes_to, note_title_output, report_crashes, report_unhandled,
 };
+<<<<<<< HEAD
 #[cfg(windows)]
 pub use minidump::{watch_for_hangs, write_dumps_to};
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use crash::save_on_crash;
 pub use prepare::{PrepareError, PreparedImage, prepare};
@@ -78,7 +100,11 @@ pub use stacks::{dump_stacks, dump_stacks_on_schedule};
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use profile::profile_on_schedule;
 #[cfg(windows)]
+<<<<<<< HEAD
 pub use threads::{disable_thread_calls, set_before_thread_shutdown};
+=======
+pub use threads::disable_thread_calls;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(windows)]
 pub use thunks::{UnimplementedPolicy, unimplemented_call_count};
 #[cfg(windows)]

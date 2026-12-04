@@ -11,6 +11,7 @@ static MAIN_IMAGE_BASE: AtomicUsize = AtomicUsize::new(0);
 pub fn set_main_image(base: usize) {
     MAIN_IMAGE_BASE.store(base, Ordering::Release);
     crate::image_watch::start(base);
+<<<<<<< HEAD
     #[cfg(windows)]
     crate::title_stream::start(base);
     #[cfg(windows)]
@@ -19,6 +20,8 @@ pub fn set_main_image(base: usize) {
     crate::title_cheats::start(base);
     #[cfg(all(windows, target_arch = "x86_64"))]
     crate::bench::start(base);
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 pub fn main_image() -> Option<usize> {
@@ -288,6 +291,7 @@ pub fn use_console_timers() {
 /// `VICTORY_PROCESS_PRIORITY=normal`: as it was started.
 #[cfg(windows)]
 fn ahead_of_other_programs() {
+<<<<<<< HEAD
     use windows_sys::Win32::System::Power::{
         ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
     };
@@ -327,15 +331,23 @@ fn ahead_of_other_programs() {
     unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) };
     if std::env::var_os("VICTORY_PROCESS_PRIORITY").is_some_and(|v| v == "normal" || v == "0") {
         tracing::info!(power_unthrottled, "Windows power throttling opt-out applied");
+=======
+    use windows_sys::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass};
+    if std::env::var_os("VICTORY_PROCESS_PRIORITY").is_some_and(|v| v == "normal" || v == "0") {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         return;
     }
     // SAFETY: a plain process setting.
     let set = unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) } != 0;
+<<<<<<< HEAD
     tracing::info!(
         set,
         power_unthrottled,
         "the process runs above normal priority (VICTORY_PROCESS_PRIORITY=normal: not)"
     );
+=======
+    tracing::info!(set, "the process runs above normal priority (VICTORY_PROCESS_PRIORITY=normal: not)");
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ const TLS64_ADDRESS_OF_INDEX: usize = 16;
 const LOAD_LEN: usize = 9;
 const THUNK_SIZE: usize = 32;
 
+<<<<<<< HEAD
 /// The TLS index the OS gave the title's image (0 before it is mapped, or
 /// when it got 0 and nothing was redirected): its thread-local block is
 /// `TLS array[index]` on every thread.
@@ -86,6 +87,8 @@ pub fn redirect_code(code: &mut [u8], at: usize, index: u32) -> Result<usize> {
     Ok(patch(code, at, thunks))
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Redirects the image's TLS-array loads if the OS gave it an index other
 /// than 0. Returns the number of loads patched.
 ///
@@ -100,7 +103,10 @@ pub(crate) unsafe fn redirect(base: usize, info: &ImageInfo) -> Result<usize> {
     } as *mut u32;
     // SAFETY: as above.
     let index = unsafe { index_at.read() };
+<<<<<<< HEAD
     IMAGE_TLS_INDEX.store(index, std::sync::atomic::Ordering::Relaxed);
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if index == 0 {
         return Ok(0);
     }
@@ -143,11 +149,26 @@ fn patch(code: &mut [u8], at: usize, thunks: usize) -> usize {
     let mut i = 0;
     while i + LOAD_LEN <= code.len() {
         let c = &code[i..i + LOAD_LEN];
+<<<<<<< HEAD
         let reg = usize::from((c[3] >> 3) & 7) | if c[1] & 4 != 0 { 8 } else { 0 };
         // shortcut: a byte match, not a decode. In the title all
         // 53,246 hits are instruction starts and none is missed (checked
         // against a full disassembly); decode .text if a title shows one.
         if is_tls_load(c) {
+=======
+        let rex = c[1];
+        let reg = usize::from((c[3] >> 3) & 7) | if rex & 4 != 0 { 8 } else { 0 };
+        // shortcut: a byte match, not a decode. In the title all
+        // 53,246 hits are instruction starts and none is missed (checked
+        // against a full disassembly); decode .text if a title shows one.
+        if c[0] == 0x65
+            && (rex == 0x48 || rex == 0x4C)
+            && c[2] == 0x8B
+            && c[3] & 0xC7 == 0x04
+            && c[4..] == [0x25, 0x58, 0, 0, 0]
+            && reg != 4
+        {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let rel = (thunks + reg * THUNK_SIZE) as i64 - (at + i + 5) as i64;
             code[i] = 0xE8;
             code[i + 1..i + 5].copy_from_slice(&(rel as i32).to_le_bytes());

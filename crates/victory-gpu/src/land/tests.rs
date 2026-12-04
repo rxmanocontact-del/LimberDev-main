@@ -148,7 +148,10 @@ fn only_what_a_fetch_behind_the_flight_brought_is_left_out() {
 /// out, wherever it begins and ends.
 #[test]
 fn a_piece_lands_what_the_card_wrote_in_its_parts() {
+<<<<<<< HEAD
     let _one = crate::watch::one_test_at_a_time();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     assert!(crate::safecopy::on());
     let title = Title::new(2 * BLOCK);
     let mut random = Random(5);
@@ -219,7 +222,10 @@ fn a_piece_lands_what_the_card_wrote_in_its_parts() {
 /// takes the card's bytes (`take`) or not.
 #[test]
 fn a_piece_waits_for_a_change_of_mapping() {
+<<<<<<< HEAD
     let _one = crate::watch::one_test_at_a_time();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, VirtualAlloc, VirtualFree};
     assert!(crate::safecopy::on());
     // SAFETY: a reservation of ours, nothing of it committed.
@@ -259,7 +265,10 @@ fn a_piece_waits_for_a_change_of_mapping() {
 /// last of it (no note is lost).
 #[test]
 fn landings_beside_the_title_and_its_refreshes_lose_nothing() {
+<<<<<<< HEAD
     let _one = crate::watch::one_test_at_a_time();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     assert!(crate::safecopy::on());
     const BLOCKS: usize = 24;
     const LEN: usize = BLOCKS * BLOCK;
@@ -364,7 +373,10 @@ fn landings_beside_the_title_and_its_refreshes_lose_nothing() {
 #[test]
 #[ignore]
 fn what_landing_costs() {
+<<<<<<< HEAD
     let _one = crate::watch::one_test_at_a_time();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     assert!(crate::safecopy::on());
     const HEAP: usize = 2784 * BLOCK;
     const COUNT: usize = 1536;

@@ -289,6 +289,7 @@ pub(crate) fn declare(runs: &[&HostList]) -> Ranges {
         ranges
             .into_iter()
             .filter_map(|(id, at, len)| Some((state.shown.get(&id)?.copy.upgrade()?, at as usize, len as usize)))
+<<<<<<< HEAD
             // Of memory only the GPU uses nothing is put back to compare.
             .filter(|(copy, _, _)| {
                 if copy.gpu_only() {
@@ -297,6 +298,8 @@ pub(crate) fn declare(runs: &[&HostList]) -> Ranges {
                 let (start, len) = copy.span();
                 !crate::recomp_mem::skip_picked(start, len, !copy.is_window())
             })
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             .collect()
     };
     Ranges { written: of(written, 0), looked: of(looked, 1) }

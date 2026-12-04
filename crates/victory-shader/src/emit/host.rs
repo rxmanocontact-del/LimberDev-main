@@ -62,6 +62,7 @@ fn err(e: windows::core::Error) -> String {
     e.message().to_string()
 }
 
+<<<<<<< HEAD
 /// PCI vendor IDs for common discrete GPU vendors.
 pub const VENDOR_AMD: u32 = 0x1002;
 pub const VENDOR_NVIDIA: u32 = 0x10de;
@@ -454,6 +455,117 @@ fn vendor_and_short_name_classify_adapters() {
 
 impl Host {
     /// The preferred hardware adapter, or WARP with `warp` (or `VICTORY_WARP=1`).
+=======
+/// The graphics card runs use: the first hardware adapter whose name holds
+/// `VICTORY_ADAPTER` (any case); else, of the cards with memory of their own
+/// (2 GB or more), the first in Windows' order that a monitor is plugged into;
+/// else the hardware adapter with the most memory of its own. Windows' first
+/// adapter is often an integrated GPU (a monitor on the board's outputs, a
+/// laptop), and a device made with no adapter named runs there. A PC with two
+/// cards plays on the one its monitor is on (v2026.11.27.8 took the one with
+/// the most memory: an RTX 5060 Ti 16 GB beside the RTX 5070 the monitor was
+/// on, every frame then sent across to the 5070). A laptop's card without
+/// outputs of its own is still taken over the integrated GPU. The warm-up,
+/// the game's device and DLSS take the same card, so the driver's saved
+/// pipelines are the card's that plays.
+/// None: no hardware adapter (the default device is made then).
+pub fn hardware_adapter() -> Option<(IDXGIAdapter1, String, u64)> {
+    // SAFETY: plain DXGI queries.
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        let mut all = Vec::new();
+        for i in 0.. {
+            let Ok(adapter) = factory.EnumAdapters1(i) else { break };
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+            let monitor = adapter.EnumOutputs(0).is_ok();
+            all.push((adapter, String::from_utf16_lossy(&desc.Description[..len]), desc.DedicatedVideoMemory as u64, monitor));
+        }
+        pick_adapter(all, std::env::var("VICTORY_ADAPTER").ok().as_deref())
+    }
+}
+
+/// Own memory from which a card counts as one of its own, not an integrated GPU.
+const CARD_MEMORY: u64 = 2 << 30;
+
+/// The adapter `hardware_adapter` takes from (adapter, name, own memory,
+/// whether a monitor is plugged into it).
+fn pick_adapter<A>(all: Vec<(A, String, u64, bool)>, named: Option<&str>) -> Option<(A, String, u64)> {
+    let named = named.map(str::trim).filter(|n| !n.is_empty()).map(str::to_lowercase);
+    let mut shown: Option<(A, String, u64)> = None;
+    let mut best: Option<(A, String, u64)> = None;
+    for (adapter, name, own, monitor) in all {
+        if let Some(n) = &named
+            && name.to_lowercase().contains(n.as_str())
+        {
+            return Some((adapter, name, own));
+        }
+        if monitor && own >= CARD_MEMORY && shown.is_none() {
+            shown = Some((adapter, name, own));
+        } else if best.as_ref().is_none_or(|b| own > b.2) {
+            best = Some((adapter, name, own));
+        }
+    }
+    shown.or(best)
+}
+
+#[cfg(test)]
+mod adapter_tests {
+    use super::pick_adapter;
+
+    type Card = ((), String, u64, bool);
+
+    fn cards() -> Vec<Card> {
+        vec![
+            ((), "Intel(R) Graphics".to_owned(), 128 << 20, true),
+            ((), "NVIDIA GeForce RTX 4070 Ti".to_owned(), 12 << 30, false),
+            ((), "AMD Radeon(TM) Graphics".to_owned(), 512 << 20, false),
+        ]
+    }
+
+    fn name(all: Vec<Card>, named: Option<&str>) -> String {
+        pick_adapter(all, named).unwrap().1
+    }
+
+    #[test]
+    fn the_card_with_the_most_own_memory_unless_one_is_named() {
+        // A laptop: the monitor on the integrated GPU, the card without outputs.
+        assert_eq!(name(cards(), None), "NVIDIA GeForce RTX 4070 Ti");
+        assert_eq!(name(cards(), Some("  ")), "NVIDIA GeForce RTX 4070 Ti");
+        assert_eq!(name(cards(), Some("intel")), "Intel(R) Graphics");
+        // A name no card has: the rule as without one.
+        assert_eq!(name(cards(), Some("arc b580")), "NVIDIA GeForce RTX 4070 Ti");
+        assert!(pick_adapter(Vec::<Card>::new(), None).is_none());
+    }
+
+    #[test]
+    fn of_two_cards_the_one_the_monitor_is_on() {
+        let two = || {
+            vec![
+                ((), "NVIDIA GeForce RTX 5070".to_owned(), 12 << 30, true),
+                ((), "NVIDIA GeForce RTX 5060 Ti".to_owned(), 16 << 30, false),
+            ]
+        };
+        assert_eq!(name(two(), None), "NVIDIA GeForce RTX 5070");
+        assert_eq!(name(two(), Some("5060")), "NVIDIA GeForce RTX 5060 Ti");
+        // Monitors on both: Windows' first.
+        let mut both = two();
+        both[1].3 = true;
+        assert_eq!(name(both, None), "NVIDIA GeForce RTX 5070");
+        // No monitor on either (a remote session): the most memory.
+        let mut none = two();
+        none[0].3 = false;
+        assert_eq!(name(none, None), "NVIDIA GeForce RTX 5060 Ti");
+    }
+}
+
+impl Host {
+    /// The card `hardware_adapter` takes (else the default adapter), or WARP
+    /// with `warp` (or `VICTORY_WARP=1`).
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     pub fn new(warp: bool) -> Result<Self, String> {
         let warp = warp || std::env::var("VICTORY_WARP").is_ok_and(|v| v == "1");
         // SAFETY: plain D3D12/DXGI calls with valid out pointers.
@@ -475,12 +587,22 @@ impl Host {
                 let adapter: IDXGIAdapter = factory.EnumWarpAdapter().map_err(err)?;
                 D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).map_err(err)?;
             } else {
+<<<<<<< HEAD
                 let hardware = create_preferred_device().map_err(err)?;
+=======
+                if let Some((adapter, ..)) = hardware_adapter() {
+                    let _ = D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device);
+                }
+                if device.is_none() {
+                    D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device).map_err(err)?;
+                }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 // A machine without a graphics card gives the software
                 // adapter as its default device (a hosted test runner,
                 // whose first adapter is a display stub that cannot make a
                 // device): that is no hardware device, and the tests that
                 // ask for one skip it, as they do where there is none.
+<<<<<<< HEAD
                 if adapter_desc(&hardware).is_ok_and(|desc| software(&desc)) {
                     return Err("the default device is the software adapter".to_owned());
                 }
@@ -490,11 +612,41 @@ impl Host {
             let sm = shader_model(&device).map_err(err)?;
             if sm.0 < D3D_SHADER_MODEL_6_6.0 {
                 return Err(format!("the device supports SM {:#x} only", sm.0));
+=======
+                if let Some(made) = &device {
+                    let factory: IDXGIFactory4 =
+                        CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).map_err(err)?;
+                    if let Ok(adapter) = factory.EnumAdapterByLuid::<IDXGIAdapter1>(made.GetAdapterLuid())
+                        && let Ok(desc) = adapter.GetDesc1()
+                        && (desc.Flags & 2 != 0 || (desc.VendorId == 0x1414 && desc.DeviceId == 0x8c))
+                    {
+                        return Err("the default device is the software adapter".to_owned());
+                    }
+                }
+            }
+            let device = device.ok_or("no device")?;
+            let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL {
+                HighestShaderModel: D3D_SHADER_MODEL_6_6,
+            };
+            device
+                .CheckFeatureSupport(
+                    D3D12_FEATURE_SHADER_MODEL,
+                    (&raw mut sm).cast(),
+                    size_of_val(&sm) as u32,
+                )
+                .map_err(err)?;
+            if sm.HighestShaderModel.0 < D3D_SHADER_MODEL_6_6.0 {
+                return Err(format!(
+                    "the device supports SM {:#x} only",
+                    sm.HighestShaderModel.0
+                ));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
             Ok(Host { device })
         }
     }
 
+<<<<<<< HEAD
     /// The name of the adapter that actually created the device.
     pub fn adapter_name(&self) -> Option<String> {
         let desc = adapter_desc(&self.device).ok()?;
@@ -546,6 +698,8 @@ impl Host {
         .is_ok_and(|()| (waves.WaveLaneCountMin..=waves.WaveLaneCountMax).contains(&32))
     }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// The root signature translated shaders expect: user data per stage
     /// at `b0`, immediate samplers per stage at `s<n>`, heaps directly
     /// indexed.
@@ -833,6 +987,7 @@ impl Host {
         pso.map_err(err)
     }
 
+<<<<<<< HEAD
     /// A graphics pipeline around a translated geometry shader: a vertex
     /// shader of ours that feeds its inputs ([`stub_vs`]), then `gs`, then
     /// `ps` (user data of the three stages: root parameters 0, 1, 2).
@@ -851,6 +1006,8 @@ impl Host {
         Ok((root, pso))
     }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// A mesh pipeline from a mesh and a pixel shader (user data of the mesh
     /// stage is root parameter 0, the pixel stage's 1).
     pub fn mesh_pipeline(
@@ -1053,6 +1210,10 @@ fn stub(pixel: bool, outputs: Vec<SigElement>) -> HostShader {
         root_srvs: Vec::new(),
         root_uavs: Vec::new(),
         root_indexed_views: Vec::new(),
+<<<<<<< HEAD
+=======
+        half_views: Vec::new(),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 }
 
@@ -1437,12 +1598,17 @@ pub enum View<'a> {
     Texture(u32, u32, &'a [[f32; 4]]),
     /// An RGBA32F cube SRV (face size, mip count, texels in D3D subresource order).
     Cube(u32, u16, &'a [[f32; 4]]),
+<<<<<<< HEAD
     /// An RGBA32F cube array SRV of one level (face size, cubes, texels in
     /// D3D subresource order: cube 0's six faces first).
     CubeArray(u32, u32, &'a [[f32; 4]]),
     /// A square RGBA32F 2D texture SRV with levels (size, mip count, texels
     /// level by level).
     Mipped(u32, u16, &'a [[f32; 4]]),
+=======
+    /// An RGBA32F 3D texture SRV (width, height, depth, texels x fastest).
+    Texture3D(u32, u32, u32, &'a [[f32; 4]]),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// A raw buffer UAV of this many dwords, zeroed.
     RawUav(u32),
     /// An RGBA32F texture UAV (width, height), zeroed.
@@ -1451,9 +1617,18 @@ pub enum View<'a> {
     UintTextureUav(u32, u32),
     /// A typed RGBA16F buffer UAV of this many elements, zeroed.
     HalfUav(u32),
+<<<<<<< HEAD
     /// A typed buffer UAV in `format`, elements of `bytes` bytes, holding
     /// `data` (read back after the dispatch as the others are).
     TypedUav { data: &'a [u32], format: DXGI_FORMAT, bytes: u32 },
+=======
+    /// A typed buffer UAV pre-filled with `data` (`format`, bytes per element).
+    TypedUav {
+        data: &'a [u32],
+        format: DXGI_FORMAT,
+        elem_bytes: u32,
+    },
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// A constant buffer of these dwords.
     Cbv(&'a [u32]),
     /// A buffer SRV over these dwords.
@@ -1619,12 +1794,61 @@ impl Host {
                 let mut at = views.GetCPUDescriptorHandleForHeapStart();
                 at.ptr += i * view_size;
                 match *v {
+<<<<<<< HEAD
                     View::Texture(..) | View::Cube(..) | View::CubeArray(..) | View::Mipped(..) => {
                         let (w, h, mut texels, faces, mips) = match *v {
                             View::Texture(w, h, t) => (w, h, t, 1, 1),
                             View::Cube(n, mips, t) => (n, n, t, 6, mips),
                             View::CubeArray(n, cubes, t) => (n, n, t, 6 * cubes, 1),
                             View::Mipped(n, mips, t) => (n, n, t, 1, mips),
+=======
+                    View::Texture3D(w, h, depth, texels) => {
+                        let desc = D3D12_RESOURCE_DESC {
+                            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE3D,
+                            DepthOrArraySize: depth as u16,
+                            ..texture(w, h, D3D12_RESOURCE_FLAG_NONE)
+                        };
+                        let tex = make(
+                            D3D12_HEAP_TYPE_DEFAULT,
+                            &desc,
+                            D3D12_RESOURCE_STATE_COPY_DEST,
+                        )?;
+                        let pitch = (w as usize * 16).next_multiple_of(256);
+                        let upload = make(
+                            D3D12_HEAP_TYPE_UPLOAD,
+                            &buffer(
+                                (pitch * (h * depth) as usize) as u64,
+                                D3D12_RESOURCE_FLAG_NONE,
+                            ),
+                            D3D12_RESOURCE_STATE_GENERIC_READ,
+                        )?;
+                        let mut p = std::ptr::null_mut();
+                        upload.Map(0, None, Some(&mut p)).map_err(err)?;
+                        for (row, line) in texels.chunks(w as usize).enumerate() {
+                            std::ptr::copy_nonoverlapping(
+                                line.as_ptr().cast::<u8>(),
+                                p.cast::<u8>().add(row * pitch),
+                                line.len() * 16,
+                            );
+                        }
+                        upload.Unmap(0, None);
+                        let mut from = footprint(&upload, w, h);
+                        from.Anonymous.PlacedFootprint.Footprint.Depth = depth;
+                        list.CopyTextureRegion(&subresource(&tex), 0, 0, 0, &from, None);
+                        keep.push(upload);
+                        list.ResourceBarrier(&[transition(
+                            &tex,
+                            D3D12_RESOURCE_STATE_COPY_DEST,
+                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                        )]);
+                        dev.CreateShaderResourceView(&tex, None, at);
+                        keep.push(tex);
+                    }
+                    View::Texture(..) | View::Cube(..) => {
+                        let (w, h, mut texels, faces, mips) = match *v {
+                            View::Texture(w, h, t) => (w, h, t, 1, 1),
+                            View::Cube(n, mips, t) => (n, n, t, 6, mips),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                             _ => unreachable!(),
                         };
                         let mut desc = texture(w, h, D3D12_RESOURCE_FLAG_NONE);
@@ -1685,6 +1909,7 @@ impl Host {
                                 },
                             },
                         };
+<<<<<<< HEAD
                         let cubes = D3D12_SHADER_RESOURCE_VIEW_DESC {
                             ViewDimension: D3D12_SRV_DIMENSION_TEXTURECUBEARRAY,
                             Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
@@ -1703,6 +1928,11 @@ impl Host {
                             } else {
                                 (faces == 6).then_some(&cube as *const _)
                             },
+=======
+                        dev.CreateShaderResourceView(
+                            &tex,
+                            (faces == 6).then_some(&cube as *const _),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                             at,
                         );
                         keep.push(tex);
@@ -1746,6 +1976,7 @@ impl Host {
                         )?;
                         uavs.push((b, None, n, rb));
                     }
+<<<<<<< HEAD
                     View::TypedUav { data, format, bytes } => {
                         // A typed buffer UAV over a copy of `data`, read
                         // back whole after the dispatch.
@@ -1758,18 +1989,44 @@ impl Host {
                         )?;
                         let source = upload(data)?;
                         list.CopyBufferRegion(&b, 0, &source, 0, size);
+=======
+                    View::TypedUav {
+                        data,
+                        format,
+                        elem_bytes,
+                    } => {
+                        let n = data.len() as u32;
+                        let bytes = u64::from(n) * 4;
+                        let elements = (bytes / u64::from(elem_bytes)) as u32;
+                        let b = make(
+                            D3D12_HEAP_TYPE_DEFAULT,
+                            &buffer(bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),
+                            D3D12_RESOURCE_STATE_COPY_DEST,
+                        )?;
+                        let up = upload(data)?;
+                        list.CopyBufferRegion(&b, 0, &up, 0, bytes);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         list.ResourceBarrier(&[transition(
                             &b,
                             D3D12_RESOURCE_STATE_COPY_DEST,
                             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                         )]);
+<<<<<<< HEAD
                         keep.push(source);
+=======
+                        keep.push(up);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
                             Format: format,
                             ViewDimension: D3D12_UAV_DIMENSION_BUFFER,
                             Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
                                 Buffer: D3D12_BUFFER_UAV {
+<<<<<<< HEAD
                                     NumElements: n * 4 / bytes,
+=======
+                                    NumElements: elements,
+                                    Flags: D3D12_BUFFER_UAV_FLAG_NONE,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                                     ..Default::default()
                                 },
                             },
@@ -1777,7 +2034,11 @@ impl Host {
                         dev.CreateUnorderedAccessView(&b, None, Some(&desc), at);
                         let rb = make(
                             D3D12_HEAP_TYPE_READBACK,
+<<<<<<< HEAD
                             &buffer(size, D3D12_RESOURCE_FLAG_NONE),
+=======
+                            &buffer(bytes, D3D12_RESOURCE_FLAG_NONE),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                             D3D12_RESOURCE_STATE_COPY_DEST,
                         )?;
                         uavs.push((b, None, n, rb));

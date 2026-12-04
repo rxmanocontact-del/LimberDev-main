@@ -70,15 +70,22 @@ fn slot_text(s: &Slot, called: &dyn Fn(u32) -> String) -> String {
 
 /// What the lists' dispatches (with `draws`: draws too) have bound: pipeline,
 /// root arguments, and what lies in the heap where a root constant that is a
+<<<<<<< HEAD
 /// place in it (32 bytes a slot) leads, `most` slots of each. The slots
 /// `at` too, each time a list sets its view heap. Read from the
+=======
+/// place in it (32 bytes a slot) leads, `most` slots of each. Read from the
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// capture alone; no device is made.
 pub fn flow(
     folder: &Path,
     lists: (u32, u32),
     draws: bool,
     most: u32,
+<<<<<<< HEAD
     at: &[u32],
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     line: &mut dyn FnMut(&str),
 ) -> Result<()> {
     let frame = Frame::read(&find(folder)?.join("frame.bin"))?;
@@ -138,6 +145,7 @@ pub fn flow(
                         });
                     }
                     Cmd::RootSignature { graphics, .. } => binds.retain(|k, _| k.0 != *graphics),
+<<<<<<< HEAD
                     Cmd::Heaps { heaps } => {
                         let was = std::mem::replace(&mut heap, heaps.first().copied().unwrap_or(NONE));
                         if heap != was && heap != NONE {
@@ -147,6 +155,9 @@ pub fn flow(
                             }
                         }
                     }
+=======
+                    Cmd::Heaps { heaps } => heap = heaps.first().copied().unwrap_or(NONE),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     Cmd::RootView { graphics, kind, param, va } => {
                         let kind = ["?", "cbv", "srv", "uav"].get(*kind as usize).copied().unwrap_or("?");
                         let text = match va {

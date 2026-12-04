@@ -184,6 +184,7 @@ mod tests {
             }
         }
     }
+<<<<<<< HEAD
 
     #[test]
     fn mip_lod_bias_decodes_signed_14bit_fixed_point_extremes() {
@@ -216,4 +217,6 @@ mod tests {
         let linear_mip = StaticSampler::from_words([0, w1, 2 << 26, 0]);
         assert_eq!(linear_mip.filter, 1);
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

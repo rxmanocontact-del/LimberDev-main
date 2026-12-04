@@ -106,6 +106,10 @@ fn lowered(native: &NativeProgram, host_wave: u32) -> Result<HostShader, ShaderE
         root_srvs: result.root_srvs,
         root_uavs: result.root_uavs,
         root_indexed_views: res.root_indexed_views,
+<<<<<<< HEAD
+=======
+        half_views: result.half_views,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     };
     match validator::Validator::load(validator::Validator::default_path().as_deref()) {
         Ok(mut v) => {
@@ -252,6 +256,7 @@ fn permlane_rows_and_inactive_sources() {
         eprintln!("no SM 6.6 device with 32-lane rows; GPU checks skipped");
     }
 }
+<<<<<<< HEAD
 
 /// `QuadReadAcrossX` inside a branch as the console compiler writes it (GDK
 /// 2610, wave64): the branch is a `v_cmpx` with no jump, the read a DPP move
@@ -327,3 +332,5 @@ fn quad_read_in_a_branch_reads_the_left_lanes_register() {
         }
     }
 }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

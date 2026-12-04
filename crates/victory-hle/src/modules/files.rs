@@ -85,7 +85,11 @@ pub fn mount_at(letter: char, root: &Path) {
 /// `root` as UTF-16, absolute, without trailing separators (a drive root
 /// keeps its own). An empty root is the current directory, as it is to a
 /// path joined to it: it is the title's folder when the title is run by its
+<<<<<<< HEAD
 /// file name alone (`victory run GTA6.exe`).
+=======
+/// file name alone (`victory run game.exe`).
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn root_wide(root: &Path) -> Vec<u16> {
     let root = if root.as_os_str().is_empty() {
         Path::new(".")
@@ -535,6 +539,7 @@ pub extern "system" fn ReadFile(
     read: *mut u32,
     overlapped: *mut c_void,
 ) -> i32 {
+<<<<<<< HEAD
     super::xmem::before_kernel_write(buffer as usize, len as usize);
     before_overlapped(overlapped);
     let writing = victory_gpu::kernel_writing(buffer as usize, len as usize);
@@ -563,6 +568,15 @@ pub extern "system" fn ReadFile(
             }
         }
     }
+=======
+    let writing = victory_gpu::kernel_writing(buffer as usize, len as usize);
+    let done = host!("kernel32.dll", "ReadFile": extern "system" fn(*mut c_void, *mut u8, u32, *mut u32, *mut c_void) -> i32)(
+        file, buffer, len, read, overlapped,
+    );
+    // The call's error is the title's to ask for.
+    // SAFETY: plain calls.
+    let error = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // shortcut: a read that goes on after the call (overlapped) is written
     // into pages the kernel has locked by now: it lands all the same, but a
     // refresh that guards its blocks before it does will not see it.
@@ -583,6 +597,7 @@ pub extern "system" fn ReadFile(
     done
 }
 
+<<<<<<< HEAD
 /// Whether a file call's error says the kernel could not read or write the
 /// memory it was given.
 fn no_access(error: u32) -> bool {
@@ -805,6 +820,16 @@ pub extern "C" fn setvbuf(stream: File, buffer: *mut c_char, mode: i32, size: us
 /// to the title, with nothing tried again.)
 pub extern "C" fn fread(buffer: *mut u8, size: usize, count: usize, stream: File) -> usize {
     super::xmem::before_kernel_write(buffer as usize, size.saturating_mul(count));
+=======
+/// The host CRT reads large requests straight into the caller's buffer
+/// through the kernel, whose write fails on a guarded block instead of
+/// faulting into the guard. So the bytes are read beside, a chunk at a time
+/// (a caller may ask for far more than the file holds), and copied in from
+/// user mode, where a guarded block faults into the guard like the title's
+/// own writes. Returns the items read, as the CRT does; the bytes of a
+/// partial last item are copied too, as the CRT leaves them.
+pub extern "C" fn fread(buffer: *mut u8, size: usize, count: usize, stream: File) -> usize {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let _writing = victory_gpu::kernel_writing(buffer as usize, size.saturating_mul(count));
     host!("ucrtbase.dll", "fread": extern "C" fn(*mut u8, usize, usize, File) -> usize)(
         buffer, size, count, stream,
@@ -957,6 +982,7 @@ pub(crate) fn module() -> HleModule {
         ],
         exports: vec![
             hle_export!(ReadFile),
+<<<<<<< HEAD
             hle_export!(ReadFileEx),
             hle_export!(ReadFileScatter),
             hle_export!(WriteFile),
@@ -966,6 +992,9 @@ pub(crate) fn module() -> HleModule {
             hle_export!(fread),
             hle_export!(fwrite),
             hle_export!(setvbuf),
+=======
+            hle_export!(fread),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             hle_export!(CreateFileW),
             hle_export!(CreateFileA),
             hle_export!(CreateFile2),
@@ -1008,13 +1037,18 @@ pub(crate) fn module() -> HleModule {
 }
 
 #[cfg(test)]
+<<<<<<< HEAD
 pub(crate) mod tests {
+=======
+mod tests {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     use super::*;
 
     fn w(s: &str) -> Vec<u16> {
         s.encode_utf16().chain([0]).collect()
     }
 
+<<<<<<< HEAD
     /// [`WriteFile`] on this thread maps nothing first.
     pub(crate) fn unmapped(on: bool) {
         UNMAPPED.set(on);
@@ -1024,6 +1058,8 @@ pub(crate) mod tests {
         assert_eq!(host!("ucrtbase.dll", "fclose": extern "C" fn(File) -> i32)(file), 0);
     }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     #[test]
     fn kernel_reads_reach_the_buffer() {
         use std::os::windows::io::AsRawHandle;

@@ -1,5 +1,6 @@
 //! One tracing setup for every binary.
 //!
+<<<<<<< HEAD
 //! Format: `HH:MM:SS.mmm LEVEL [tag] message fields...`
 //!
 //! Filter with `VICTORY_LOG` (falls back to `RUST_LOG`), e.g.
@@ -28,6 +29,21 @@ use tracing_subscriber::util::SubscriberInitExt;
 /// `VICTORY_LOG=victory::stats=info`.
 pub const STATS_TARGET: &str = "victory::stats";
 
+=======
+//! Filter with `VICTORY_LOG` (falls back to `RUST_LOG`), e.g.
+//! `VICTORY_LOG=victory_loader=trace,info`. Debug and trace output exist
+//! only in builds with the `diagnostics` feature; a plain release build
+//! logs info and above whatever the filter asks for.
+//!
+//! `VICTORY_LOG_FILE=<path>`: every line is added to that file too, without
+//! colours (`victory play` names one for each start).
+
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The most verbose level this build can log.
 const CAP: LevelFilter = if cfg!(feature = "diagnostics") {
     LevelFilter::TRACE
@@ -35,6 +51,7 @@ const CAP: LevelFilter = if cfg!(feature = "diagnostics") {
     LevelFilter::INFO
 };
 
+<<<<<<< HEAD
 /// Whether verbose periodic profiler telemetry (`VICTORY_STATS_LOG=1` or an
 /// explicit `victory::stats` directive in `VICTORY_LOG`/`RUST_LOG`) is active.
 pub fn stats_enabled() -> bool {
@@ -101,11 +118,47 @@ pub fn init(default_level: &str) {
     let filter = build_filter(default_level, log_env.as_deref(), stats);
     let stderr_ansi = std::io::stderr().is_terminal();
 
+=======
+pub fn init(default_level: &str) {
+    let filter = std::env::var("VICTORY_LOG")
+        .or_else(|_| std::env::var("RUST_LOG"))
+        .ok()
+        .and_then(|v| EnvFilter::try_new(v).ok())
+        .unwrap_or_else(|| EnvFilter::new(default_level));
+    // (Opened again right after it was made: a virus scanner may hold a new
+    // file for a moment, so a refusal is tried again a few times.)
+    let open = |path: &std::ffi::OsString| {
+        let mut tries = 0;
+        loop {
+            match std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                Ok(file) => return Some(file),
+                Err(_) if tries < 20 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => {
+                    eprintln!("VICTORY_LOG_FILE: no log file ({e}); this run logs to this window only");
+                    return None;
+                }
+            }
+        }
+    };
+    let file = std::env::var_os("VICTORY_LOG_FILE")
+        .filter(|path| !path.is_empty())
+        .and_then(|path| open(&path))
+        .map(|file| {
+            tracing_subscriber::fmt::layer()
+                .with_target(true)
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(file))
+        });
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let _ = tracing_subscriber::registry()
         .with(CAP)
         .with(filter)
         .with(
             tracing_subscriber::fmt::layer()
+<<<<<<< HEAD
                 .event_format(CompactFormat)
                 .with_ansi(stderr_ansi)
                 .with_writer(std::io::stderr),
@@ -342,3 +395,11 @@ mod tests {
         assert!(!f_on.contains("victory::stats=off"), "{f_on}");
     }
 }
+=======
+                .with_target(true)
+                .with_writer(std::io::stderr),
+        )
+        .with(file)
+        .try_init();
+}
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

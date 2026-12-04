@@ -194,6 +194,10 @@ pub(super) fn build_compute_shader(
         root_srvs: lowered.root_srvs,
         root_uavs: lowered.root_uavs,
         root_indexed_views: res.root_indexed_views.clone(),
+<<<<<<< HEAD
+=======
+        half_views: lowered.half_views,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     };
     if let Ok(mut v) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
         let mut copy = shader.dxil.clone();
@@ -642,6 +646,7 @@ fn the_32_bit_node_test_over_title_memory_matches_the_reference_on_the_card() {
 }
 
 #[test]
+<<<<<<< HEAD
 fn a_box_node_across_two_pages_of_title_memory_matches_the_reference_on_the_card() {
     // The first node of the scene is a 128-byte box node; here it starts in
     // the last 64 bytes of a 64 KiB page, so its second half is looked up
@@ -654,6 +659,8 @@ fn a_box_node_across_two_pages_of_title_memory_matches_the_reference_on_the_card
 }
 
 #[test]
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn a_descriptor_of_numbers_is_title_memory_read_through_the_directory() {
     for wide in [true, false] {
         let native = native(&program(wide, WHOLE));
@@ -712,6 +719,7 @@ fn a_structure_that_returns_triangle_ids_is_refused_by_name() {
         other => panic!("{:?}", other.map(|_| ())),
     }
 }
+<<<<<<< HEAD
 
 /// A buffer view picked from the table at an index the program computes,
 /// whose dwords 0 and 1 the program reads as numbers (the tracer takes its
@@ -870,3 +878,5 @@ fn mask_operations_on_a_joined_number_give_the_number() {
         eprintln!("not run on a device; lowered only");
     }
 }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

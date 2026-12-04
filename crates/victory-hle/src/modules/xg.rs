@@ -42,8 +42,11 @@ const _: () = assert!(size_of::<ResourceDesc>() == 0x38);
 
 const SWIZZLED: u32 = 0x100;
 const ROW_MAJOR: u32 = 1;
+<<<<<<< HEAD
 /// How a title marks a reserved (tiled) resource.
 const UNDEFINED_64KB: u32 = 2;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 const ALLOW_RENDER_TARGET: u32 = 1;
 const ALLOW_DEPTH_STENCIL: u32 = 2;
 const TEXTURE_1D: u32 = 2;
@@ -60,9 +63,12 @@ const TEXTURE_3D: u32 = 4;
 fn suggested(desc: &ResourceDesc) -> Swizzle {
     if desc.dimension == TEXTURE_1D {
         Swizzle::LINEAR
+<<<<<<< HEAD
     } else if desc.layout == UNDEFINED_64KB {
         // A reserved (tiled) resource: 64 KiB display by default.
         Swizzle::SW_64KB_D
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     } else if desc.flags & ALLOW_DEPTH_STENCIL != 0 {
         Swizzle::SW_64KB_Z_X
     } else if desc.flags & ALLOW_RENDER_TARGET != 0 {
@@ -149,8 +155,13 @@ fn texture(desc: &ResourceDesc) -> Option<Texture> {
     let swizzle = match desc.layout {
         0 => suggested(desc),
         ROW_MAJOR => Swizzle::LINEAR,
+<<<<<<< HEAD
         UNDEFINED_64KB => Swizzle::SW_64KB_D,
         l => Swizzle(victory_formats::texture::layout_mode(l)?),
+=======
+        l if l & !0xff == SWIZZLED => Swizzle(l & 0xff),
+        _ => return None,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     };
     let texture = Texture::new(&TextureDesc {
         dimension,
@@ -574,13 +585,19 @@ extern "system" fn element_offset(
     }
 }
 
+<<<<<<< HEAD
 /// Slots the title does not call: texel coordinates, view descriptor,
 /// swizzle pattern.
+=======
+/// Slots the title does not call: size, alignment, offsets, coordinates,
+/// view descriptor, tiled-resource query.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 extern "system" fn unused(this: This) -> HRESULT {
     tracing::warn!(desc = ?computer(this).desc, "unimplemented texture computer method");
     E_NOTIMPL
 }
 
+<<<<<<< HEAD
 /// Slot 0x18: the texture's size in bytes (a 64-bit answer, so not
 /// [`unused`]'s HRESULT).
 extern "system" fn size(this: This) -> u64 {
@@ -616,10 +633,15 @@ extern "system" fn is_tiled(this: This) -> bool {
 /// swizzle pattern), so that none jumps past the table.
 #[repr(C)]
 struct Vtable([*const (); 14]);
+=======
+#[repr(C)]
+struct Vtable([*const (); 13]);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 // SAFETY: function addresses only.
 unsafe impl Sync for Vtable {}
 
 static VTABLE: Vtable = Vtable([
+<<<<<<< HEAD
     add_ref as *const (),        // 0x00
     release as *const (),        // 0x08
     layout as *const (),         // 0x10
@@ -634,6 +656,21 @@ static VTABLE: Vtable = Vtable([
     unused as *const (),         // 0x58 view descriptor
     is_tiled as *const (),       // 0x60
     unused as *const (),         // 0x68 swizzle pattern
+=======
+    add_ref as *const (),   // 0x00
+    release as *const (),   // 0x08
+    layout as *const (),    // 0x10
+    unused as *const (),    // 0x18 size
+    unused as *const (),    // 0x20 alignment
+    unused as *const (),    // 0x28 mip offset
+    element_offset as *const (), // 0x30
+    unused as *const (),    // 0x38 element coordinate
+    copy_into as *const (), // 0x40
+    copy_from as *const (), // 0x48
+    tiling as *const (),    // 0x50
+    unused as *const (),    // 0x58 view descriptor
+    unused as *const (),    // 0x60 tiled resource?
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 ]);
 
 pub(crate) fn module() -> HleModule {
@@ -727,6 +764,7 @@ mod tests {
         assert_eq!((p.standard_mips, p.tail_mips, p.element_bytes), (1, 8, 16));
         assert_eq!((p.mips[0].offset, p.mips[0].pitch_bytes), (65536, 1024));
         assert_eq!((p.mips[1].offset, p.mips[1].in_tail), (32768, 1));
+<<<<<<< HEAD
         // The same answers through the 64-bit slots, and not tiled.
         type Bytes = extern "system" fn(This) -> u64;
         let (size, alignment): (Bytes, Bytes) = (slot(c, 3), slot(c, 4));
@@ -740,6 +778,8 @@ mod tests {
         let tiled = create(&desc(256, 256, 1, 28, UNDEFINED_64KB));
         assert!(slot::<extern "system" fn(This) -> bool>(tiled, 12)(tiled));
         slot::<extern "system" fn(This) -> u32>(tiled, 1)(tiled);
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
         type Into = extern "system" fn(This, *mut u8, u32, u32, *const u8, u32, u32) -> HRESULT;
         type From =

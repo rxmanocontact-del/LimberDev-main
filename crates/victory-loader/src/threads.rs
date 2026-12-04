@@ -7,7 +7,11 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+<<<<<<< HEAD
 use std::sync::{Arc, Mutex, OnceLock};
+=======
+use std::sync::{Arc, Mutex};
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::time::{Duration, Instant};
 
 use crate::{DLL_PROCESS_DETACH, LoadedImage};
@@ -78,6 +82,7 @@ static EXITING: AtomicBool = AtomicBool::new(false);
 /// (a thread ended while holding a lock their detach code wants).
 const DETACH_DEADLINE: Duration = Duration::from_secs(5);
 
+<<<<<<< HEAD
 static BEFORE_THREAD_SHUTDOWN: OnceLock<fn()> = OnceLock::new();
 
 /// Runs the title runner's final save while worker threads can still release locks.
@@ -85,6 +90,8 @@ pub fn set_before_thread_shutdown(save: fn()) {
     let _ = BEFORE_THREAD_SHUTDOWN.set(save);
 }
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Process exit (the CRT's `exit`, which titles call), in `ExitProcess`'s
 /// order: the title's exit functions have run; every other thread ends
 /// (title threads and ours); every attached image gets
@@ -134,11 +141,14 @@ extern "C" fn detach_all() {
             id => break id,
         }
     };
+<<<<<<< HEAD
     // A stalled save is covered by the same deadline as detach. A worker
     // already saving must be able to finish before we end the other threads.
     if let Some(save) = BEFORE_THREAD_SHUTDOWN.get() {
         save();
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     end_other_threads(&[watchdog]);
     for image in dlls.iter().chain(&exes) {
         // SAFETY: attached images are bound. A non-null third argument

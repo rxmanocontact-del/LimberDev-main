@@ -4,9 +4,14 @@ use anyhow::{Context, Result};
 
 use crate::{Console, Unimplemented};
 
+<<<<<<< HEAD
 #[cfg(windows)]
 #[path = "fsr_4k.rs"]
 mod fsr_4k;
+=======
+#[path = "native_1440p.rs"]
+mod native_1440p;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 #[cfg(any(windows, test))]
 const SKIP_CPU_CHECK_ENV: &str = "VICTORY_SKIP_CPU_CHECK";
@@ -39,6 +44,7 @@ fn check_cpu_features() -> Result<()> {
     check_cpu_features_with(has_avx2, skip.as_deref())
 }
 
+<<<<<<< HEAD
 /// Patches `prepared` for the PC FSR upscaler at 4K with `preset` and loads
 /// AMD's DLL (and frame generation's, if asked for); the image cache folder
 /// of the patched image. `from_menu`: the profile is the menu's choice, so
@@ -103,6 +109,70 @@ fn use_fsr(
     // No title code has run or queried DXGI yet.
     unsafe { std::env::set_var("VICTORY_DISPLAY_MODE", "3840x2160") };
     cfg.cache_subdir(&format!("images/fsr-{}-4k-sdr", preset.name()))
+=======
+/// The executable a run was pointed at: the file itself, or, given a folder, the one
+/// executable in it (of several, the one whose name begins with `game`).
+/// What to tell when the executable is not the retail build that the 1440p
+/// and DLSS patches know: often it is that build, changed in place by
+/// another tool (an FPS unlock changed 6 bytes and kept the stock file as
+/// `.exe.bak`: issue #6 of the public repository). A file beside it whose
+/// name begins as the executable's, of the same size, that hashes to the
+/// retail build is named.
+fn changed_copy(exe: &Path) -> String {
+    let len = std::fs::metadata(exe).map_or(0, |m| m.len());
+    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let stock = exe
+        .parent()
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|p| {
+            p.as_path() != exe
+                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().starts_with(&stem))
+                && std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == len)
+        })
+        .find(|p| std::fs::read(p).is_ok_and(|bytes| blake3::hash(&bytes).to_hex().as_str() == native_1440p::RETAIL_BUILD));
+    match stock {
+        Some(stock) => format!(
+            "{} is not the unchanged retail executable: it was changed in place (for example by an FPS patch). The unchanged one is {}: copy it back over the changed one, or choose the 1080p class or DLSS off. (For more than 30 fps use the launcher's frame-rate setting.)",
+            exe.display(),
+            stock.display()
+        ),
+        None => format!(
+            "{} is not the unchanged retail executable of version 1.0.2.1 (another build, or changed in place, for example by an FPS patch). 1440p output and DLSS need the unchanged file: restore it, or choose the 1080p class or DLSS off.",
+            exe.display()
+        ),
+    }
+}
+
+fn title_executable(given: &Path) -> Result<std::path::PathBuf> {
+    if !given.is_dir() {
+        anyhow::ensure!(given.exists(), "{} does not exist: give the title's executable, or the folder it is in", given.display());
+        return Ok(given.to_path_buf());
+    }
+    let mut exes: Vec<std::path::PathBuf> = std::fs::read_dir(given)
+        .with_context(|| format!("listing {}", given.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("exe")))
+        .collect();
+    exes.sort();
+    let game = |p: &std::path::PathBuf| {
+        p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("game"))
+    };
+    if exes.len() > 1 && exes.iter().filter(|p| game(p)).count() == 1 {
+        exes.retain(game);
+    }
+    match exes.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => anyhow::bail!(
+            "{} is a folder with no executable in it: give the title's executable, or the folder it is in",
+            given.display()
+        ),
+        _ => anyhow::bail!("{} is a folder with {} executables in it: give the title's own", given.display(), exes.len()),
+    }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 #[cfg(windows)]
@@ -123,6 +193,7 @@ pub fn run(
     // A title that relaunched itself: the old process must be gone first.
     victory_hle::modules::lifecycle::wait_for_previous();
     let cfg = victory_core::Config::load()?;
+<<<<<<< HEAD
     victory_hle::modules::fidelityfx::configure_streamline_dir(cfg.streamline_dir.as_deref());
     let mut fsr = fsr_4k::FsrPreset::requested()?;
     // Without VICTORY_FSR_4K at launch: what the overlay's menu chose for the
@@ -135,6 +206,41 @@ pub fn run(
     if fsr.is_none() && victory_hle::modules::fidelityfx::dlss_requested() {
         fsr = Some(fsr_4k::FsrPreset::Quality);
     }
+=======
+    // DLSS and frame generation (`VICTORY_DLSS`, `VICTORY_FRAMEGEN`): Streamline
+    // is loaded before anything of the title or the host GPU, and fails soft;
+    // only if it offers one of them does the title render through its
+    // FidelityFX path, which DLSS takes over (`native_1440p::prepare_upscaler`).
+    let mut asked = victory_hle::streamline::Asked::from_env().map_err(anyhow::Error::msg)?;
+    asked.series_s = matches!(console, Console::SeriesS);
+    let available = victory_hle::streamline::init(&asked);
+    // `VICTORY_FSR_PATH=1`: the title's FidelityFX path at VICTORY_DLSS_MODE's
+    // scale with its own FidelityFX upscaling (no Streamline): DLSS's
+    // comparison, and on Series X what that path alone looks like.
+    let fsr_path = std::env::var_os("VICTORY_FSR_PATH").is_some_and(|v| v == "1");
+    // (FSR 3 frame generation reads the upscaling's inputs as DLSS Frame
+    // Generation does: the title renders through its FidelityFX path too.)
+    let upscaler = (available.dlss || available.framegen || available.fsr_framegen || fsr_path).then_some(asked.mode);
+    // What this card does for frame generation (also on the picture for the first seconds).
+    for (i, line) in victory_hle::streamline::notice_at_start().iter().enumerate() {
+        println!("{}{line}", if i == 0 { "frame gen      " } else { "               " });
+    }
+    if fsr_path && !asked.any() {
+        println!("upscaling      the title's own FidelityFX at the {} scale (VICTORY_FSR_PATH=1)", asked.mode.name());
+    }
+    if asked.any() {
+        println!(
+            "upscaling      DLSS {}, frame generation {}{}",
+            if available.dlss { "on" } else if asked.dlss { "asked, not available" } else { "off" },
+            if available.framegen { "on" } else if asked.framegen { "asked, not available" } else { "off" },
+            upscaler.map(|m| format!(", scene at the {} scale ({})", m.name(), m.scale())).unwrap_or_default()
+        );
+    }
+    // A folder in place of the executable: the title's executable in it (reading a folder
+    // as a file fails with "Access is denied", which says nothing of the mistake).
+    let found = title_executable(exe)?;
+    let exe = found.as_path();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let mut prepared = victory_loader::prepare(&original)?;
     let hash = prepared.original_hash.to_hex();
@@ -143,6 +249,7 @@ pub fn run(
         None => println!("build          unknown ({hash})"),
     }
 
+<<<<<<< HEAD
     let images = cfg.cache_subdir("images")?;
     victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
     let mut fsr_cache = None;
@@ -168,6 +275,60 @@ pub fn run(
         victory_hle::modules::fidelityfx::without_upscaler();
     }
     let image = victory_loader::load(&prepared, fsr_cache.as_deref().unwrap_or(&images))?;
+=======
+    // A 1440p output instead of the Series X's 4K one (`native_1440p`): the
+    // patched image goes to a folder of its own, beside the stock one.
+    let render_1080p = std::env::var("VICTORY_RENDER_1080P").as_deref() == Ok("1");
+    let native_1440p = render_1080p || std::env::var("VICTORY_NATIVE_1440P").as_deref() == Ok("1");
+    let images = if native_1440p {
+        anyhow::ensure!(matches!(console, Console::SeriesX), "1440p output needs the Series X profile");
+        if upscaler.is_some() && render_1080p {
+            println!("display        VICTORY_RENDER_1080P is left out: VICTORY_DLSS_MODE sets the scene's size");
+        }
+        let (w, h) = native_1440p::prepare(&mut prepared, render_1080p && upscaler.is_none())
+            .map_err(|e| if victory_game::identify(&hash).is_some() { e } else { e.context(changed_copy(exe)) })?;
+        // SAFETY: nothing else runs yet; the title and the display mode list
+        // read these later.
+        unsafe {
+            std::env::set_var("VICTORY_DISPLAY_MODE", format!("{}x{}", native_1440p::WIDTH, native_1440p::HEIGHT));
+            std::env::set_var("VICTORY_NATIVE_1440P", "1");
+        }
+        match upscaler.map(|mode| (mode, native_1440p::prepare_upscaler(&mut prepared, mode))) {
+            Some((mode, Ok(()))) => {
+                let [rw, rh] = mode.render_size([native_1440p::WIDTH, native_1440p::HEIGHT]);
+                println!(
+                    "display        {}x{} SDR, scene {rw}x{rh} through the title's FidelityFX path ({})",
+                    native_1440p::WIDTH,
+                    native_1440p::HEIGHT,
+                    mode.name()
+                );
+                cfg.cache_subdir(&format!("images/native-1440p-upscaler-{}-sdr", mode.name()))?
+            }
+            other => {
+                if let Some((_, Err(e))) = other {
+                    println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
+                }
+                println!("display        {}x{} SDR, scene {w}x{h}", native_1440p::WIDTH, native_1440p::HEIGHT);
+                cfg.cache_subdir(if render_1080p { "images/1080p-to-1440p-sdr" } else { "images/native-1440p-sdr" })?
+            }
+        }
+    } else if let Some(mode) = upscaler {
+        match native_1440p::prepare_upscaler(&mut prepared, mode) {
+            Ok(()) => {
+                println!("display        the title's output, scene at {} of it through its FidelityFX path ({})", mode.scale(), mode.name());
+                cfg.cache_subdir(&format!("images/upscaler-{}", mode.name()))?
+            }
+            Err(e) => {
+                println!("upscaling      the title's FidelityFX path was not patched in: {e:#}");
+                cfg.cache_subdir("images")?
+            }
+        }
+    } else {
+        cfg.cache_subdir("images")?
+    };
+    victory_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?);
+    let image = victory_loader::load(&prepared, &images)?;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // The program is mapped from the copy `load` wrote: the file's bytes
     // and their patched copy are not read again, and were held for the
     // whole run (two blocks of 114.7 MB each for the title, in
@@ -204,6 +365,15 @@ pub fn run(
     victory_hle::modules::files::mount_at('G', title_dir);
     let temp = cfg.data_subdir(&format!("{:08X}/temp", title.id))?;
     victory_hle::modules::files::mount_at('T', &temp);
+<<<<<<< HEAD
+=======
+    // The F1 menu's save sharing, and an import it staged put in place before the title runs.
+    if let Some(data) = storage.parent()
+        && let Some(line) = victory_hle::save_share::start(data, title_dir)
+    {
+        println!("saves          {line}");
+    }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     victory_hle::runtime::set_title(victory_hle::runtime::Title { storage, ..title });
     victory_hle::console::set(match console {
         Console::SeriesX => victory_hle::console::Console::SeriesX,
@@ -233,7 +403,11 @@ pub fn run(
         );
         println!("missing dlls   {message}");
         // None of their imports can be bound, so the title stops at its first
+<<<<<<< HEAD
         // call into one (Grand Theft Auto VI 1.0.2.1 at +0x2237178 during
+=======
+        // call into one (the game, build 1.0.2.1, at +0x2237178 during
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // System Init, #930) with nothing saying why. Stubs only if asked for.
         if execute && matches!(unimplemented, Unimplemented::Trap) {
             anyhow::bail!(
@@ -250,8 +424,15 @@ pub fn run(
         inner: &resolver,
         dlls: &dlls,
     };
+<<<<<<< HEAD
     let with_dlls = victory_hle::bink::SkipMovies { inner: &with_dlls };
     let with_dlls = victory_hle::bvh_probe::BuilderProbe { inner: &with_dlls };
+=======
+    // The title's Bink exports go through the movie skipper when
+    // VICTORY_SKIP_BINK asks for it (bound as before otherwise); beneath
+    // the FidelityFX interposer, which only looks at its own DLL.
+    let with_dlls = victory_hle::modules::bink::SkipMovies { inner: &with_dlls };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let show = |name: &str, report: BindReport| {
         println!(
             "bound          {name}: {} hle, {} host, {} title, {} missing",
@@ -268,12 +449,20 @@ pub fn run(
         show(name, dll.bind_imports(&with_dlls, policy)?);
     }
     let exe_name = exe.file_name().unwrap_or_default().to_string_lossy();
+<<<<<<< HEAD
     show(&exe_name, image.bind_imports(&with_dlls, policy)?);
+=======
+    // The title's FidelityFX calls go through ours when DLSS or frame
+    // generation is on (bound as before otherwise).
+    let interposed = victory_hle::modules::fidelityfx::Interpose { inner: &with_dlls };
+    show(&exe_name, image.bind_imports(&interposed, policy)?);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if execute {
         let size = image.info().size_of_image as usize;
         // SAFETY: the image stays mapped, and nothing of it has run yet.
         unsafe { victory_loader::write_sites::apply_asked(&image_name, image.base(), size) };
     }
+<<<<<<< HEAD
     // Surgical recompilation (VICTORY_RECOMP=1, or VICTORY_RECOMP_TABLES /
     // VICTORY_RECOMP_RING / VICTORY_RECOMP_READBACK): replaces hot
     // descriptor-table fillers, constant-ring allocators, and Heap 0/2
@@ -336,6 +525,22 @@ pub fn run(
             };
             victory_hle::port_descriptors::hooked(image.base(), size, patched);
         }
+=======
+    // A ceiling on the working set (VICTORY_WORKING_SET_MB, off without it),
+    // before the title touches its memory.
+    // And a warning when RAM plus page file is less than loading a save needs (16 GB PCs).
+    #[cfg(windows)]
+    if execute {
+        victory_loader::working_set::apply_asked();
+        victory_loader::working_set::check_commit();
+    }
+    // Native keyboard (the Vertex Native KBM DevKit; off without
+    // VICTORY_KEYBOARD_EVENTS / VICTORY_NATIVE_KEYS / VICTORY_KEY_ACTIONS /
+    // VICTORY_KEY_BINDS), before the title runs.
+    #[cfg(windows)]
+    if execute {
+        victory_loader::keyboard_events::start(image.base());
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
     // The frame rate (VICTORY_FRAME_INTERVAL_MS, off without it): our frame
     // clock ticks at that interval (victory-gpu), and the title is given
@@ -356,6 +561,7 @@ pub fn run(
                     SITES.len(),
                     title_interval_us(rate, false)
                 );
+<<<<<<< HEAD
                 // The menu's cap while playing.
                 if asked.is_none() {
                     let base = image.base();
@@ -366,10 +572,13 @@ pub fn run(
                         tracing::info!(ms, rate, done, "the title's frame rate follows the menu's cap");
                     });
                 }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
             None => println!("frame rate: our clock {ms} ms; the title's own rate (30) left as it is"),
         }
     }
+<<<<<<< HEAD
     // The title's per-frame constant ring (VICTORY_TITLE_CBV_ALIGN,
     // VICTORY_TITLE_RING_PAGES; each off without it): constant buffers on
     // 256 bytes, a bigger ring.
@@ -470,11 +679,14 @@ pub fn run(
         // VICTORY_SMALL_CULL, VICTORY_VEHICLE_LOD_BIAS; each off without it).
         unsafe { victory_loader::detail::apply_asked(image.base(), size) };
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if !execute {
         println!("not executing (pass --execute to start the title)");
         return Ok(());
     }
     victory_loader::report_crashes();
+<<<<<<< HEAD
     victory_loader::set_before_thread_shutdown(victory_hle::known_pipelines::flush);
     victory_loader::log_crashes_to(temp.with_file_name("crashes.log"));
     // Our own dumps beside it: on an unhandled exception, and when the
@@ -484,6 +696,9 @@ pub fn run(
     // What ends the process when nothing can be allocated (the commit limit
     // reached), a stack overflow, or the console closed: to both logs.
     victory_core::last_words::init(Some(&temp.with_file_name("crashes.log")));
+=======
+    victory_loader::log_crashes_to(temp.with_file_name("crashes.log"));
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     victory_hle::runtime::use_console_timers();
     #[cfg(feature = "diagnostics")]
     diagnostics(&image, &cfg);
@@ -503,9 +718,12 @@ pub fn run(
     let code = main
         .join()
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
+<<<<<<< HEAD
     victory_hle::known_pipelines::flush();
     #[cfg(windows)]
     victory_recomp::log_summary();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     println!("title exited with {code}");
     Ok(())
 }
@@ -549,7 +767,11 @@ fn watch(base: usize, size: usize) {
     let rvas: Vec<usize> = list
         .split(',')
         .filter_map(|r| usize::from_str_radix(r.trim().trim_start_matches("0x"), 16).ok())
+<<<<<<< HEAD
         .filter(|&rva| rva + 4 <= size)
+=======
+        .filter(|&rva| rva.checked_add(4).is_some_and(|end| end <= size))
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         .collect();
     std::thread::spawn(move || {
         let mut seen = vec![None; rvas.len()];
@@ -609,7 +831,11 @@ fn timers(base: usize, size: usize) {
 
 /// Debugging aid: `VICTORY_POKE=<rva>:<byte>,...` (hex) writes the byte at
 /// each title+rva twice a second. A title that ends itself when its main
+<<<<<<< HEAD
 /// loop has not ticked for a while (Grand Theft Auto VI: 30 s) runs on
+=======
+/// loop has not ticked for a while (the game: 30 s) runs on
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// through slower frames with its tick flag poked. The address must be
 /// writable title data.
 #[cfg(all(windows, feature = "diagnostics"))]
@@ -709,7 +935,13 @@ impl LateDlls {
                     inner: &old,
                     dlls: &new,
                 };
+<<<<<<< HEAD
                 let resolver = victory_hle::bink::SkipMovies { inner: &resolver };
+=======
+                // As at startup: Bink imports of DLLs loaded later too
+                // (VICTORY_SKIP_BINK; bound as before otherwise).
+                let resolver = victory_hle::modules::bink::SkipMovies { inner: &resolver };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 for (name, dll) in &new {
                     println!(
                         "title dll      {name} at {:#x} (loaded by the title)",

@@ -5,7 +5,11 @@
 
 /// One signature element: one row (D3D12 links stages by semantic).
 #[derive(Debug, Clone, PartialEq, Eq)]
+<<<<<<< HEAD
 pub struct SigElement {
+=======
+pub(crate) struct SigElement {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     pub name: String,
     pub index: u32,
     /// DXIL semantic kind (0 arbitrary, 1 vertex id, 3 position, 16 target...).
@@ -64,6 +68,7 @@ impl SigElement {
     }
 }
 
+<<<<<<< HEAD
 /// Gives the elements of a row whose interpolation mode nothing decided
 /// (float elements, unless `read` and read) the mode the row's other
 /// elements agree on: DXIL wants one mode per row, and the console's
@@ -91,6 +96,10 @@ pub fn same_mode_per_row(elements: &mut [SigElement], read: bool) {
 
 /// `ISG1`/`OSG1`: 32-byte rows, then the names.
 pub fn signature(elements: &[SigElement], input: bool) -> Vec<u8> {
+=======
+/// `ISG1`/`OSG1`: 32-byte rows, then the names.
+pub(crate) fn signature(elements: &[SigElement], input: bool) -> Vec<u8> {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let mut out = Vec::new();
     out.extend((elements.len() as u32).to_le_bytes());
     out.extend(8u32.to_le_bytes());
@@ -141,12 +150,20 @@ pub fn signature(elements: &[SigElement], input: bool) -> Vec<u8> {
 }
 
 /// The most a mesh shader's outputs may take, in bytes (D3D12).
+<<<<<<< HEAD
 pub const MESH_OUTPUT_LIMIT: u64 = 32 * 1024;
+=======
+pub(crate) const MESH_OUTPUT_LIMIT: u64 = 32 * 1024;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 /// A mesh shader's output size as the DXIL validator measures it against
 /// [`MESH_OUTPUT_LIMIT`]: 4 bytes per component of every vertex element
 /// and primitive element, times the maxima rounded up to multiples of 32.
+<<<<<<< HEAD
 pub fn mesh_output_bytes(
+=======
+pub(crate) fn mesh_output_bytes(
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     vertex: &[SigElement],
     primitive: &[SigElement],
     max_vertices: u32,
@@ -159,7 +176,11 @@ pub fn mesh_output_bytes(
 
 /// A resource bound by register, as `PSV0` lists it.
 #[derive(Debug, Clone, Copy)]
+<<<<<<< HEAD
 pub struct Binding {
+=======
+pub(crate) struct Binding {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// PSV resource type: 1 sampler, 2 CBV, 4 raw SRV, 7 raw UAV.
     pub kind: u32,
     pub space: u32,
@@ -168,7 +189,11 @@ pub struct Binding {
     pub dxil_kind: u32,
 }
 
+<<<<<<< HEAD
 pub struct Psv<'a> {
+=======
+pub(crate) struct Psv<'a> {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// PSV shader kind: 0 pixel, 1 vertex, 2 geometry, 5 compute.
     pub stage: u8,
     /// Vertex: writes `SV_Position`. Pixel: writes depth.
@@ -189,7 +214,11 @@ pub struct Psv<'a> {
 }
 
 /// `PSV0` with runtime info version 2 (validator 1.6).
+<<<<<<< HEAD
 pub fn psv(p: &Psv) -> Vec<u8> {
+=======
+pub(crate) fn psv(p: &Psv) -> Vec<u8> {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let vectors = |els: &[SigElement]| {
         els.iter()
             .filter_map(|e| e.row)
@@ -332,7 +361,11 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// The container: parts in order, hashed.
+<<<<<<< HEAD
 pub fn build(parts: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+=======
+pub(crate) fn build(parts: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let table = 0x20 + 4 * parts.len();
     let total = table + parts.iter().map(|(_, d)| 8 + d.len()).sum::<usize>();
     let mut out = Vec::with_capacity(total);
@@ -359,7 +392,11 @@ pub fn build(parts: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
 
 /// The container hash D3D12 checks: MD5 whose last block carries the bit
 /// count first and `2 × bytes + 1` last instead of standard padding.
+<<<<<<< HEAD
 pub fn hash(data: &[u8]) -> [u8; 16] {
+=======
+pub(crate) fn hash(data: &[u8]) -> [u8; 16] {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let len = data.len();
     let left = len % 64;
     let mut tail = Vec::with_capacity(128);
@@ -514,6 +551,7 @@ mod tests {
             .collect();
         assert_eq!(hex, "900150983cd24fb0d6963f7d28e17f72");
     }
+<<<<<<< HEAD
 
     fn el(name: &str, kind: u8, comp: u8, interp: u8, row: u32, col: u8, usage: u8) -> SigElement {
         SigElement {
@@ -553,4 +591,6 @@ mod tests {
         same_mode_per_row(&mut outputs, false);
         assert_eq!(outputs.iter().map(|e| e.interp).collect::<Vec<_>>(), [1, 1]);
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

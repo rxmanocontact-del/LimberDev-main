@@ -34,6 +34,10 @@ fn probe() {
             root_srvs: Vec::new(),
             root_uavs: Vec::new(),
             root_indexed_views: Vec::new(),
+<<<<<<< HEAD
+=======
+            half_views: Vec::new(),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         };
         let (root, pso) = match host.compute_pipeline(&shader) {
             Ok(made) => made,

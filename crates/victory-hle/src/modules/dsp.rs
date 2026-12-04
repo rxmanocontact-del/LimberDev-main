@@ -3,6 +3,7 @@
 //! transforms, on a coprocessor.
 //!
 //! A title connects once with a memory block for the DSP, activates
+<<<<<<< HEAD
 //! streams, and submits one command per block (an output scale ramp, an
 //! input and an output buffer). Activation hands back a status block whose
 //! second word is the ticket of the last completed command and whose fourth
@@ -44,11 +45,31 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use convolve::{Convolver, Layout, Ramp};
+=======
+//! streams, and submits one command per block (gains, an input and an
+//! output buffer). Activation hands back a status block whose second word is
+//! the ticket of the last completed command and whose fourth is its result;
+//! the title checks it one block later and treats a late command as an
+//! overrun. Commands complete when submitted here.
+//!
+//! Mono convolutions of 1024-frame blocks, the only kind the title has been
+//! seen to use, are computed here ([`convolve`]): reverb, and the speakers in
+//! the world (TVs, phone calls), whose sound goes through the DSP alone.
+//! `VICTORY_DSP_CONVOLVE=0` turns that off.
+// shortcut: stereo and 512-frame convolutions and the other block transforms
+// are not computed; their outputs are zeros.
+#![allow(non_snake_case)]
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use std::ffi::c_void;
+use std::sync::Mutex;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 use super::xasync::E_INVALIDARG;
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleModule, hle_export};
 
+<<<<<<< HEAD
 /// What convolution streams do (`VICTORY_DSP_CONVOLUTION`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -105,17 +126,43 @@ const RATE: f32 = 48_000.0;
 static ACTIVATIONS: AtomicU32 = AtomicU32::new(0);
 const LOGGED_ACTIVATIONS: u32 = 48;
 
+=======
+mod convolve;
+
+/// Whether mono convolutions are computed (`VICTORY_DSP_CONVOLVE=0`: not).
+fn convolve_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_DSP_CONVOLVE").is_none_or(|v| v != "0"))
+}
+
+/// What the computed convolutions are scaled by: `VICTORY_DSP_GAIN`, else 2.
+/// The hardware's own scaling is not known. With the textbook 1/2048 of the
+/// inverse FFT, TVs and phone calls sounded quiet next to the rest of the
+/// mix; twice that sounded right by ear.
+const GAIN: f32 = 2.0;
+
+fn gain() -> f32 {
+    static GAIN_SET: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *GAIN_SET.get_or_init(|| {
+        std::env::var("VICTORY_DSP_GAIN").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(GAIN)
+    })
+}
+
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 const E_POINTER: HRESULT = 0x8000_4003_u32 as i32;
 const E_OUTOFMEMORY: HRESULT = 0x8007_000E_u32 as i32;
 
 const CONVOLUTION: u32 = 1;
 /// Option bits that need a stereo stream, and one convolution refuses.
 const STEREO_OPTIONS: u32 = 2 | 8;
+<<<<<<< HEAD
 /// Stereo blocks are one channel after the other (else interleaved).
 const DEINTERLEAVED: u32 = 2;
 /// The response has two channels (the title's `FUN_14003b770` sets it for
 /// responses whose asset has two).
 const STEREO_RESPONSE: u32 = 8;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 const NOT_FOR_CONVOLUTION: u32 = 4;
 
 pub struct Dsp {
@@ -147,6 +194,7 @@ pub struct Stream {
     dsp: *mut Dsp,
     frames: u32,
     channels: u32,
+<<<<<<< HEAD
     /// Stereo blocks interleaved (activated without option 2).
     interleaved: bool,
     status: Box<Status>,
@@ -283,14 +331,23 @@ fn convolution_work(desc: &StreamDesc, id: u32) -> Work {
         );
     }
     work
+=======
+    status: Box<Status>,
+    /// Set for a stream whose convolution is computed.
+    convolver: Option<convolve::Convolver>,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// One block of work.
 #[repr(C)]
 pub struct Command {
+<<<<<<< HEAD
     /// The output scale at the first frame and the one it ramps towards.
     begin: f32,
     end: f32,
+=======
+    gains: [f32; 2],
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     input: *const f32,
     output: *mut f32,
     reserved: u64,
@@ -371,11 +428,26 @@ pub extern "system" fn XDspActivate(
         return E_INVALIDARG;
     }
     let (kind, options, frames, channels) = (desc.kind, desc.options, desc.frames, desc.channels);
+<<<<<<< HEAD
+=======
+    let (ir, ir_floats) = (desc.ir, desc.ir_floats);
+    let convolver = if convolve_on() && kind == CONVOLUTION && channels == 1 && frames == 0x400 && !ir.is_null() {
+        // SAFETY: the title's description says the impulse response holds this many floats.
+        convolve::Convolver::new(unsafe { std::slice::from_raw_parts(ir, ir_floats as usize) })
+    } else {
+        None
+    };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     tracing::debug!(
         kind,
         options,
         frames,
         channels,
+<<<<<<< HEAD
+=======
+        ir_floats,
+        computed = convolver.is_some(),
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         "audio DSP stream activated"
     );
     {
@@ -387,6 +459,7 @@ pub extern "system" fn XDspActivate(
         }
         *active += 1;
     }
+<<<<<<< HEAD
     let id = ACTIVATIONS.fetch_add(1, Ordering::Relaxed);
     let work = if kind == CONVOLUTION {
         convolution_work(desc, id)
@@ -394,17 +467,23 @@ pub extern "system" fn XDspActivate(
         Work::Silence
     };
     let samples = desc.frames as usize * desc.channels as usize;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let new = Box::new(Stream {
         dsp,
         frames: desc.frames,
         channels: desc.channels,
+<<<<<<< HEAD
         interleaved: desc.channels == 2 && options & DEINTERLEAVED == 0,
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         status: Box::new(Status {
             submitted: 0,
             completed: 0,
             reserved: 0,
             result: S_OK,
         }),
+<<<<<<< HEAD
         work,
         flow: Flow {
             id,
@@ -412,6 +491,9 @@ pub extern "system" fn XDspActivate(
         },
         in_scratch: vec![0.0f32; samples],
         out_scratch: vec![0.0f32; samples],
+=======
+        convolver,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     });
     // SAFETY: checked non-null.
     unsafe {
@@ -427,6 +509,7 @@ pub extern "system" fn XDspDeactivate(stream: *mut Stream) -> HRESULT {
     }
     // SAFETY: made by `XDspActivate`; deactivated once.
     let stream = unsafe { Box::from_raw(stream) };
+<<<<<<< HEAD
     let flow = &stream.flow;
     if !matches!(stream.work, Work::Silence) && flow.id < LOGGED_ACTIVATIONS {
         tracing::info!(
@@ -438,14 +521,21 @@ pub extern "system" fn XDspDeactivate(stream: *mut Stream) -> HRESULT {
             "audio DSP stream deactivated"
         );
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // SAFETY: the connection outlives its streams.
     let dsp = unsafe { &*stream.dsp };
     *dsp.active.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
     S_OK
 }
 
+<<<<<<< HEAD
 /// Completes the command at once: its output block is the input convolved
 /// (or passed through, or silence; see the module comment).
+=======
+/// Completes the command at once: its output block is the convolution where
+/// it is computed, silence otherwise.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub extern "system" fn XDspSubmitCommand(
     stream: *mut Stream,
     command: *const Command,
@@ -456,6 +546,7 @@ pub extern "system" fn XDspSubmitCommand(
     }
     // SAFETY: a stream from `XDspActivate`, the title's command.
     let (stream, command) = unsafe { (&mut *stream, &*command) };
+<<<<<<< HEAD
     if !command.output.is_null() {
         let frames = stream.frames as usize;
         let samples = frames * stream.channels as usize;
@@ -514,6 +605,18 @@ pub extern "system" fn XDspSubmitCommand(
         if !matches!(stream.work, Work::Silence) && has_input {
             stream.flow.note(&stream.in_scratch, &stream.out_scratch);
         }
+=======
+    let samples = (stream.frames * stream.channels) as usize;
+    if !command.output.is_null() && !command.input.is_null() && let Some(convolver) = stream.convolver.as_mut() {
+        // SAFETY: the title's input and output buffers each hold one block of the stream.
+        let (input, output) = unsafe {
+            (std::slice::from_raw_parts(command.input, samples), std::slice::from_raw_parts_mut(command.output, samples))
+        };
+        convolver.process(input, output, command.gains[0] * gain());
+    } else if !command.output.is_null() {
+        // SAFETY: the title's output buffer holds one block of the stream.
+        unsafe { std::ptr::write_bytes(command.output, 0, samples) };
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
     let status = &mut *stream.status;
     let next = status.submitted.wrapping_add(1);
@@ -578,8 +681,12 @@ mod tests {
         let mut output = vec![1f32; 0x800];
         let input = vec![0.5f32; 0x800];
         let command = Command {
+<<<<<<< HEAD
             begin: 1.0,
             end: 1.0,
+=======
+            gains: [1.0, 1.0],
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             input: input.as_ptr(),
             output: output.as_mut_ptr(),
             reserved: 0,
@@ -592,6 +699,7 @@ mod tests {
         assert!(output.iter().all(|&s| s == 0.0));
         assert_eq!(XDspDeactivate(stream), S_OK);
 
+<<<<<<< HEAD
         // A response that delays by 3 samples and halves, given in place
         // (input and output the same block, as the title's submix does).
         let mut ir = vec![0f32; 0x800];
@@ -623,6 +731,8 @@ mod tests {
         }
         assert_eq!(XDspDeactivate(stream), S_OK);
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // Mono streams refuse stereo options; transforms are mono only.
         let bad = StreamDesc {
             channels: 1,
@@ -648,6 +758,7 @@ mod tests {
         assert_eq!(XDspDisconnect(dsp), S_OK);
     }
 
+<<<<<<< HEAD
     /// A stereo response in the DSP's blocks (the left channel passes, the
     /// right delays by 2 and halves), on an interleaved stereo stream, with
     /// a fade over the block.
@@ -688,10 +799,26 @@ mod tests {
             frames: p as u32,
             channels: 2,
             ir_floats: per as u32,
+=======
+    #[test]
+    fn a_mono_convolution_is_computed() {
+        let mut base = vec![0u8; 0x10_0000];
+        let mut dsp = std::ptr::null_mut();
+        assert_eq!(XDspConnectWithMaximumStreamLimit(base.as_mut_ptr().cast(), 0x10_0000, 24, 0x80, 1, &mut dsp), S_OK);
+        // a response of one sample, 0.5, two samples late
+        let ir = convolve::layout(&[0.0, 0.0, 0.5]);
+        let desc = StreamDesc {
+            kind: CONVOLUTION,
+            options: 0,
+            frames: 0x400,
+            channels: 1,
+            ir_floats: ir.len() as u32,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             ir: ir.as_ptr(),
         };
         let (mut status, mut stream) = (std::ptr::null(), std::ptr::null_mut());
         assert_eq!(XDspActivate(dsp, &desc, &mut status, &mut stream), S_OK);
+<<<<<<< HEAD
         let left = |j: usize| 0.25 + (j % 5) as f32 / 10.0;
         let right = |j: usize| (j % 7) as f32 / 7.0 - 0.5;
         let mut block: Vec<f32> = (0..p).flat_map(|j| [left(j), right(j)]).collect();
@@ -712,6 +839,16 @@ mod tests {
                 (block[2 * j + 1] - want_r * scale).abs() < 1e-3,
                 "right {j}"
             );
+=======
+        let input: Vec<f32> = (0..0x400).map(|i| (i % 7) as f32 / 7.0).collect();
+        let mut output = vec![0f32; 0x400];
+        let command = Command { gains: [1.0, 1.0], input: input.as_ptr(), output: output.as_mut_ptr(), reserved: 0 };
+        let mut ticket = 0;
+        assert_eq!(XDspSubmitCommand(stream, &command, &mut ticket), S_OK);
+        for n in 2..0x400 {
+            let want = input[n - 2] * 0.5 * gain();
+            assert!((output[n] - want).abs() < 1e-4, "sample {n}: {} vs {want}", output[n]);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         assert_eq!(XDspDeactivate(stream), S_OK);
         assert_eq!(XDspDisconnect(dsp), S_OK);

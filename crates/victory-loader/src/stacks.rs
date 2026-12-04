@@ -19,7 +19,11 @@ use windows_sys::Win32::System::Threading::{
     SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME,
 };
 
+<<<<<<< HEAD
 use crate::crash::{MAX_FRAMES, locate, unwind_checks_enabled, unwind_into};
+=======
+use crate::crash::{MAX_FRAMES, locate, unwind_into};
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 /// Reads `VICTORY_STACKS` and, if set, starts a thread that prints every
 /// thread's stack at each listed time (seconds from now).
@@ -132,7 +136,10 @@ pub fn dump_stacks() {
 /// The thread's frames and its current and base scheduling priority (0-31).
 pub(crate) fn frames_of(thread: HANDLE) -> (Vec<u64>, (i32, i32, usize)) {
     let mut frames = Vec::with_capacity(MAX_FRAMES);
+<<<<<<< HEAD
     let checks = unwind_checks_enabled();
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let mut info: BasicInfo = BasicInfo {
         exit_status: 0,
         teb: std::ptr::null(),
@@ -173,7 +180,11 @@ pub(crate) fn frames_of(thread: HANDLE) -> (Vec<u64>, (i32, i32, usize)) {
     // the unwinder's own.
     unsafe {
         if GetThreadContext(thread, &mut context.0) != 0 {
+<<<<<<< HEAD
             unwind_into(context.0, low, high, &mut frames, checks);
+=======
+            unwind_into(context.0, low, high, &mut frames);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         ResumeThread(thread);
     }

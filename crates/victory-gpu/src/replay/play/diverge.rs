@@ -51,10 +51,13 @@ pub struct Search {
     pub roots: u32,
     /// A full wait after each command.
     pub wait_all: bool,
+<<<<<<< HEAD
     /// `watch` only: the copies of what the CPU wrote merged as a plain run
     /// merges them (`--watch-merged`); the rest of the family runs them as
     /// recorded.
     pub merged: bool,
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Experiments on the frame.
     pub options: Options,
 }
@@ -475,6 +478,7 @@ impl Player {
             && let Some(from) = &self.deltas
         {
             let l = self.plain_list()?;
+<<<<<<< HEAD
             // (`--watch-merged`, [`Player::set_merging`] on: words the card
             // wrote in this run are left alone, as a plain run does.)
             let mut merges = Vec::new();
@@ -483,11 +487,15 @@ impl Player {
                     merges.push((d.res, d.at, *at, d.len));
                     continue;
                 }
+=======
+            for (d, at) in parts {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 if let Some(o) = self.objects.get(&d.res) {
                     // SAFETY: an open list; live buffers.
                     unsafe { l.1.CopyBufferRegion(&o.res, d.at, from, *at, d.len) };
                 }
             }
+<<<<<<< HEAD
             if !merges.is_empty() {
                 // SAFETY: an open list; the copies' source lives as long as
                 // the player.
@@ -497,6 +505,8 @@ impl Player {
                     self.wait_for_all(&l.1);
                 }
             }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             // SAFETY: as above.
             unsafe { l.1.Close()? };
             lists.push(l);
@@ -691,15 +701,28 @@ impl Player {
             }
         }
         let objects = &self.objects;
+<<<<<<< HEAD
         let (device, flat, resources) = (&self.device, &self.flat_masters, &self.frame.resources);
         self.worker.run(|list| {
             // SAFETY: an open list; live resources and their copies.
+=======
+        self.worker.run(|list| {
+            // SAFETY: an open list; live resources of one description.
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             unsafe {
                 barriers(list, &plain);
                 barriers(list, &before);
                 for (id, m) in &known {
+<<<<<<< HEAD
                     let o = &objects[id];
                     master_copy(device, list, o, &resources[o.index].desc, m, flat.contains(id), save);
+=======
+                    if save {
+                        list.CopyResource(*m, &objects[id].res);
+                    } else {
+                        list.CopyResource(&objects[id].res, *m);
+                    }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 }
                 barriers(list, &after);
             }
@@ -817,7 +840,10 @@ impl Player {
     ) -> Result<()> {
         let mut report = Report::default();
         let submits = self.edited(&s.options, &mut report, &[]);
+<<<<<<< HEAD
         self.set_merging(s.merged)?;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         self.restore(true)?;
         self.fresh = false;
         let words = |p: &mut Player| -> Result<Vec<Vec<u32>>> {
@@ -832,6 +858,7 @@ impl Player {
                 })
                 .collect()
         };
+<<<<<<< HEAD
         // The recorded copies of what the CPU wrote that cover the words.
         for (i, sub) in self.frame.submits.iter().enumerate() {
             for d in &sub.deltas {
@@ -847,10 +874,13 @@ impl Player {
                 }
             }
         }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut was = words(self)?;
         say(format!("at the start: {was:x?}"));
         let mut global = 0u32;
         for (i, lists) in submits.iter().enumerate() {
+<<<<<<< HEAD
             // A submission none of whose lists were recorded still brings
             // its copies of what the CPU wrote, as a plain run puts them in
             // (capture-1: submission 1's put the per-draw constants of the
@@ -871,6 +901,8 @@ impl Player {
                     was = now;
                 }
             }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             for (j, cmds) in lists.iter().enumerate() {
                 let here = global;
                 global += 1;
@@ -905,7 +937,23 @@ impl Player {
                         } else {
                             say(format!("list {here} (submission {i}, its list {j})"));
                         }
+<<<<<<< HEAD
                         say_changes(&was, &now, say);
+=======
+                        for (n, (a, b)) in was.iter().zip(&now).enumerate() {
+                            let changed: Vec<String> = a
+                                .iter()
+                                .zip(b)
+                                .enumerate()
+                                .filter(|(_, (a, b))| a != b)
+                                .take(40)
+                                .map(|(w, (a, b))| format!("+{:#x}: {a:x} -> {b:x}", w * 4))
+                                .collect();
+                            if !changed.is_empty() {
+                                say(format!("    part {n}: {}", changed.join(", ")));
+                            }
+                        }
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         was = now;
                     }
                 }
@@ -1426,6 +1474,7 @@ impl Reader {
         }
     }
 }
+<<<<<<< HEAD
 
 /// The words that differ between `was` and `now`, part by part (40 at most
 /// of each), as `--watch` says them.
@@ -1465,3 +1514,5 @@ mod tests {
         assert!(changes(&was, &was).is_empty());
     }
 }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

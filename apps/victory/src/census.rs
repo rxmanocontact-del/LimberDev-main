@@ -1,7 +1,10 @@
 //! Which imports do titles need, and which do we cover?
 
 use std::collections::{BTreeMap, BTreeSet};
+<<<<<<< HEAD
 use std::fmt;
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -10,7 +13,11 @@ use victory_hle::{HleResolver, HostPolicy};
 use victory_loader::Provenance;
 use victory_pe::{ImageInfo, ImportSymbol};
 
+<<<<<<< HEAD
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+=======
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 enum FunctionKey {
     Name(String),
     Ordinal(u16),
@@ -25,6 +32,7 @@ impl From<&ImportSymbol> for FunctionKey {
     }
 }
 
+<<<<<<< HEAD
 impl fmt::Display for FunctionKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -38,6 +46,8 @@ impl fmt::Display for FunctionKey {
 
 type MissingImports = BTreeMap<(String, FunctionKey), BTreeSet<PathBuf>>;
 
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[derive(Default)]
 struct DllStats {
     functions: BTreeSet<FunctionKey>,
@@ -59,7 +69,11 @@ pub fn run(paths: Vec<PathBuf>, strict: bool, list_missing: bool) -> Result<()> 
     let mut seen = BTreeSet::new();
     let mut failed = Vec::new();
     let mut dlls: BTreeMap<String, DllStats> = BTreeMap::new();
+<<<<<<< HEAD
     let mut missing = MissingImports::new();
+=======
+    let mut missing: BTreeMap<(String, String), BTreeSet<PathBuf>> = BTreeMap::new();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
     for root in &paths {
         for entry in walkdir::WalkDir::new(root) {
@@ -123,6 +137,7 @@ pub fn run(paths: Vec<PathBuf>, strict: bool, list_missing: bool) -> Result<()> 
     println!("{:<56} {f:>6} {h:>6} {o:>6} {m:>8}", "TOTAL");
 
     if list_missing {
+<<<<<<< HEAD
         let mut rows: Vec<_> = missing
             .into_iter()
             .map(|((dll, sym), users)| ((dll, sym.to_string()), users.len()))
@@ -131,6 +146,13 @@ pub fn run(paths: Vec<PathBuf>, strict: bool, list_missing: bool) -> Result<()> 
         println!("\nmissing (by number of images using it)");
         for ((dll, sym), count) in rows {
             println!("  {count:>4}  {dll}!{sym}");
+=======
+        let mut rows: Vec<_> = missing.into_iter().collect();
+        rows.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+        println!("\nmissing (by number of images using it)");
+        for ((dll, sym), users) in rows {
+            println!("  {:>4}  {dll}!{sym}", users.len());
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
     }
     Ok(())
@@ -151,7 +173,11 @@ fn tally_image(
     info: &ImageInfo,
     resolver: &HleResolver,
     dlls: &mut BTreeMap<String, DllStats>,
+<<<<<<< HEAD
     missing: &mut MissingImports,
+=======
+    missing: &mut BTreeMap<(String, String), BTreeSet<PathBuf>>,
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 ) {
     for module in info.imports.iter().chain(&info.delay_imports) {
         let key = module.dll.to_ascii_lowercase();
@@ -159,15 +185,25 @@ fn tally_image(
         stats.images.insert(path.to_path_buf());
         for e in &module.entries {
             let class = resolver.classify(&module.dll, &e.symbol);
+<<<<<<< HEAD
             let function = FunctionKey::from(&e.symbol);
             if class.is_none() {
                 missing
                     .entry((key.clone(), function.clone()))
+=======
+            if class.is_none() {
+                missing
+                    .entry((key.clone(), e.symbol.to_string()))
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     .or_default()
                     .insert(path.to_path_buf());
             }
             // Count each dll!function once across all images.
+<<<<<<< HEAD
             if stats.functions.insert(function) {
+=======
+            if stats.functions.insert(FunctionKey::from(&e.symbol)) {
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 match class {
                     Some(Provenance::Hle) => stats.hle += 1,
                     Some(Provenance::Host) => stats.host += 1,
@@ -230,7 +266,11 @@ mod tests {
     fn deduplicates_imports_ignoring_hint_across_images_and_delay_imports() {
         let resolver = HleResolver::new(HostPolicy::none());
         let mut dlls: BTreeMap<String, DllStats> = BTreeMap::new();
+<<<<<<< HEAD
         let mut missing = MissingImports::new();
+=======
+        let mut missing: BTreeMap<(String, String), BTreeSet<PathBuf>> = BTreeMap::new();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
         let image_a = synthetic_image(
             vec![ImportModule {
@@ -290,6 +330,7 @@ mod tests {
             dlls.values().map(|s| s.missing).sum::<usize>(),
             missing.len()
         );
+<<<<<<< HEAD
         let user_count = |symbol| missing[&("xgameruntime.dll".into(), symbol)].len();
         assert_eq!(user_count(FunctionKey::Name("SyntheticMissingApi".into())), 2);
         assert_eq!(user_count(FunctionKey::Ordinal(42)), 2);
@@ -324,13 +365,24 @@ mod tests {
                 ("#42".into(), BTreeSet::from([PathBuf::from("b.exe")])),
             ]
         );
+=======
+        assert_eq!(
+            missing[&("xgameruntime.dll".into(), "SyntheticMissingApi".into())].len(),
+            2
+        );
+        assert_eq!(missing[&("xgameruntime.dll".into(), "#42".into())].len(), 2);
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     #[test]
     fn counts_distinct_symbols_and_dlls_separately() {
         let resolver = HleResolver::new(HostPolicy::none());
         let mut dlls: BTreeMap<String, DllStats> = BTreeMap::new();
+<<<<<<< HEAD
         let mut missing = MissingImports::new();
+=======
+        let mut missing: BTreeMap<(String, String), BTreeSet<PathBuf>> = BTreeMap::new();
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
         let image = synthetic_image(
             vec![

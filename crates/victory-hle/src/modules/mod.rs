@@ -11,6 +11,10 @@
 #[cfg(windows)]
 pub mod apu;
 pub mod audio;
+<<<<<<< HEAD
+=======
+pub mod bink;
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub mod d3d12x;
 pub mod display;
 pub mod dsp;
@@ -74,9 +78,12 @@ pub(crate) fn all() -> Vec<HleModule> {
     all.push(xmem::module());
     #[cfg(windows)]
     all.push(xsystem::module());
+<<<<<<< HEAD
     #[cfg(windows)]
     if fidelityfx::serving() {
         all.push(fidelityfx::module());
     }
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     all
 }

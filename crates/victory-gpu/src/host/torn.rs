@@ -27,10 +27,16 @@ use std::sync::atomic::AtomicU8;
 
 use super::*;
 
+<<<<<<< HEAD
 /// `VICTORY_FETCH_CHECK=1`; off by default (`VICTORY_FETCH_CHECK=1` enables).
 /// Only active when `VICTORY_RELAY_COPY=1` fetches card buffers on the async
 /// copy queue concurrently with Direct-queue writes; expands partial fetches to
 /// whole 64 KiB pieces and hashes them on `victory-land` threads before merge.
+=======
+/// `VICTORY_FETCH_CHECK=1`; off by default until a run has shown how often a
+/// piece is caught (the frame-rate line says so) and what the hashes cost
+/// (3-4 ms for 96 MB beside the merge, spread over the threads that land).
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub(super) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_FETCH_CHECK").is_some_and(|v| v == "1"))
@@ -65,8 +71,11 @@ impl Suspects {
         } else {
             self.0.insert(piece);
             STATS[1].fetch_add(1, Ordering::Relaxed);
+<<<<<<< HEAD
             #[cfg(feature = "diagnostics")]
             crate::flashrec::note(|| format!("torn copy {} piece {}", piece.0, piece.1));
+=======
+>>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
     }
 }
