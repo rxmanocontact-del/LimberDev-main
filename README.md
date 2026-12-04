@@ -464,8 +464,8 @@ What this fork has on top of it is under
 
 ## Where it stands
 
-Tested on one PC: Windows 11, Ryzen 7 9800X3D, 64 GB RAM, **GeForce RTX 5070
-12 GB**; the title's Xbox Series build v1.0.2.1, Series X profile, 2560x1440
+Tested on one PC: Windows 11, Intel I5 14th Gen, 16 GB RAM, **GeForce RTX 4060 TI
+12 GB**; the title's Xbox Series build v1.0.2.1, Series X profile, 1440p
 output, DLSS Quality. Frame rates are the layer's own count, in the opening
 rooms.
 
