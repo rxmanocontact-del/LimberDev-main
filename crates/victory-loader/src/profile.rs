@@ -2,14 +2,10 @@
 //! samples the stacks of the busiest threads every `<ms>` milliseconds
 //! between two times (seconds, as `VICTORY_STACKS`), and writes them counted
 //! to `<file>` at the end (several of them, one after another, with `;`
-<<<<<<< HEAD
 //! between). The times are from the one start, so a window whose turn
 //! comes after its `from` (an earlier profile ran into it) covers only
 //! the rest of it and says so, and a window whose turn comes at or after
 //! its `to` writes nothing and says so. A thread that waits is sampled like one that
-=======
-//! between). A thread that waits is sampled like one that
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 //! runs: its top frame says which (`ntdll`'s system calls).
 //!
 //! The file: `thread <id> <start> <cpu ms> <samples> <name>`, then
@@ -65,7 +61,6 @@ fn cpu(thread: HANDLE) -> u64 {
     of(&t[2]) + of(&t[3])
 }
 
-<<<<<<< HEAD
 /// The windows a `VICTORY_PROFILE` list asks for, and the entries that
 /// could not be read as one (an empty entry, as from a trailing `;`, is
 /// neither): the unreadable ones are named, not dropped quietly, so a
@@ -106,8 +101,6 @@ fn turn(from: Duration, to: Duration, now: Duration) -> Turn {
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Reads `VICTORY_PROFILE` and, if set, starts the thread that samples.
 /// `phase` is asked at each round.
 pub fn profile_on_schedule(phase: fn() -> u32) {
@@ -115,14 +108,10 @@ pub fn profile_on_schedule(phase: fn() -> u32) {
         return;
     };
     let start = Instant::now();
-<<<<<<< HEAD
     let (all, unread) = schedule(&list);
     for entry in unread {
         eprintln!("VIctory: a profile was not understood and is skipped: {entry}");
     }
-=======
-    let all: Vec<_> = list.split(';').filter_map(asked).collect();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     std::thread::spawn(move || {
         for one in all {
             profile(one, start, phase);
@@ -132,7 +121,6 @@ pub fn profile_on_schedule(phase: fn() -> u32) {
 
 fn profile((from, to, every, file): (Duration, Duration, Duration, String), start: Instant, phase: fn() -> u32) {
     std::thread::sleep(from.saturating_sub(start.elapsed()));
-<<<<<<< HEAD
     match turn(from, to, start.elapsed()) {
         Turn::Elapsed => {
             // Nothing is written. A file already there is an earlier
@@ -163,8 +151,6 @@ fn profile((from, to, every, file): (Duration, Duration, Duration, String), star
         }
         Turn::OnTime => {}
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     eprintln!("VIctory: the profile begins");
     let mut threads: HashMap<u32, Thread> = HashMap::new();
     let mut chosen: Vec<u32> = Vec::new();
@@ -282,7 +268,6 @@ mod tests {
         assert_eq!(asked("-1,160,5,x"), None);
         assert_eq!(asked("1,160,0,x"), None);
     }
-<<<<<<< HEAD
 
     #[test]
     fn a_windows_turn_is_judged_against_the_one_start() {
@@ -396,6 +381,4 @@ mod tests {
             "a late window sampled nothing: {text}"
         );
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

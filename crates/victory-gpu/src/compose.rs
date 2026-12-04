@@ -1,15 +1,9 @@
-<<<<<<< HEAD
 //! Two presented planes as one image: the console's display puts the second
 //! (the interface) over the first (the scene), each scaled to the screen.
 //! Grand Theft Auto VI presents so on Series S.
 //!
 //! From the codec-d/cool_fox fork (641835a4, 581b0cb9). Only with
 //! `VICTORY_PLANES=1` ([`on`]); else the first plane is shown alone, as before.
-=======
-﻿//! Two presented planes as one image: the console's display puts the second
-//! (the interface) over the first (the scene), each scaled to the screen.
-//! The game presents so on Series S.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
@@ -40,7 +34,6 @@ float4 ps(V v) : SV_Target {
 }
 "#;
 
-<<<<<<< HEAD
 /// Whether a second presented plane is composed over the first
 /// (`VICTORY_PLANES`; on by default, `0` turns it off). It acts only when
 /// the title presents a second plane (the Series S profile does; Series X
@@ -50,8 +43,6 @@ pub(crate) fn on() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_PLANES").is_none_or(|v| v != "0"))
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub(crate) struct Composer {
     root: ID3D12RootSignature,
     pso: ID3D12PipelineState,
@@ -97,10 +88,7 @@ impl Composer {
                 std::slice::from_raw_parts(b.GetBufferPointer().cast::<u8>(), b.GetBufferSize())
             };
             let device = &host.device;
-<<<<<<< HEAD
             crate::pipeline::samplers::know_own(device, bytes(&vs));
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let root: ID3D12RootSignature = device.CreateRootSignature(0, bytes(&vs))?;
             let code = |b: &ID3DBlob| D3D12_SHADER_BYTECODE {
                 pShaderBytecode: b.GetBufferPointer(),

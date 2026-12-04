@@ -424,14 +424,9 @@ pub(crate) fn failing_exit(at: usize) -> Option<usize> {
 mod tests {
     use super::*;
     use windows_sys::Win32::System::Memory::{
-<<<<<<< HEAD
         MEM_COMMIT, MEM_DECOMMIT, MEM_RELEASE, MEM_RESERVE, MEMORY_BASIC_INFORMATION, PAGE_GUARD,
         PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, VirtualAlloc, VirtualFree, VirtualProtect,
         VirtualQuery,
-=======
-        MEM_COMMIT, MEM_DECOMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, VirtualAlloc,
-        VirtualFree, VirtualProtect,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     };
 
     struct Pages(*mut u8, usize);
@@ -827,7 +822,6 @@ mod tests {
             }
         });
     }
-<<<<<<< HEAD
 
     /// Whether the page at `at` is a guard page.
     fn guarded(at: usize) -> bool {
@@ -905,6 +899,4 @@ mod tests {
         assert!(!merged.there);
         assert!(guarded(at), "the merge's fault cleared the guard flag");
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

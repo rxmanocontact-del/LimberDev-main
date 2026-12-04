@@ -294,17 +294,6 @@ pub(super) fn fetched(copy: u64, at: usize) {
     known.entry(copy).or_default().fetched.insert(at / PIECE, crate::frame::current());
 }
 
-<<<<<<< HEAD
-=======
-/// Keeps what is known of the copies `live` names and lets the rest go: an
-/// id is never given to another copy, so what was known of a copy that is
-/// gone is never asked for again.
-fn forget_gone(known: &mut BTreeMap<u64, Known>, live: impl IntoIterator<Item = u64>) {
-    let live: std::collections::HashSet<u64> = live.into_iter().collect();
-    known.retain(|copy, _| live.contains(copy));
-}
-
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn known(copy: u64, at: usize) -> String {
     let all = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     let Some(known) = all.get(&copy) else {
@@ -522,20 +511,8 @@ fn run(host: &Host, f: impl FnOnce(&ID3D12GraphicsCommandList)) -> Option<()> {
 
 /// The words that differ.
 fn look(host: &Host) -> Option<u64> {
-<<<<<<< HEAD
     let pass = pass(host)?;
     let copies = crate::shadow::carded_copies();
-=======
-    let copies = crate::shadow::carded_copies();
-    // (Before anything that can fail. Nothing declares or fetches meanwhile:
-    // what is known of copies that are gone is let go, or `KNOWN` would keep
-    // an entry per copy ever written.)
-    {
-        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-        forget_gone(&mut known, copies.iter().map(|s| s.id()));
-    }
-    let pass = pass(host)?;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // (copy, offset, bytes)
     let mut pieces: Vec<(std::sync::Arc<Shadow>, usize, usize)> = Vec::new();
     for shadow in &copies {
@@ -690,28 +667,6 @@ mod tests {
         assert_eq!((t.at, &t.was[..], &t.new[..]), (8, &was[3..11], &new[3..11]));
     }
 
-<<<<<<< HEAD
-=======
-    #[test]
-    fn what_is_known_of_a_copy_that_is_gone_is_let_go() {
-        // (A map of its own: `KNOWN` is the process's.)
-        let mut known = BTreeMap::new();
-        for copy in [3u64, 5, 8] {
-            let of: &mut Known = known.entry(copy).or_default();
-            of.declared.push((0, 64));
-            of.fetched.insert(0, copy);
-        }
-        // 5 is gone; 13 lives and nothing is known of it.
-        forget_gone(&mut known, [8, 3, 13]);
-        assert_eq!(known.keys().copied().collect::<Vec<_>>(), [3, 8]);
-        for (copy, of) in &known {
-            assert_eq!((&of.declared[..], of.fetched.get(&0)), (&[(0, 64)][..], Some(copy)));
-        }
-        forget_gone(&mut known, []);
-        assert!(known.is_empty());
-    }
-
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// The tests below want processes of their own with the relay on: each
     /// `VICTORY_RELAY=2 VICTORY_RELAY_COPY=1 VICTORY_UPCOPY_CHECK=1 cargo
     /// test -p victory-gpu --lib upcheck -- --ignored --test-threads=1
@@ -797,11 +752,7 @@ mod tests {
     /// what it found. Without `VICTORY_FETCH_CHECK` title memory keeps what
     /// was in between, and the next refresh of the 64 KiB sends it up.
     #[test]
-<<<<<<< HEAD
     #[ignore = "wants VICTORY_RELAY=2 VICTORY_RELAY_COPY=1 VICTORY_FETCH_CHECK=1 and a process of its own"]
-=======
-    #[ignore = "wants VICTORY_RELAY=2 VICTORY_RELAY_COPY=1 and a process of its own"]
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn a_result_caught_in_between_is_put_right() {
         let Some(host) = host() else {
             return;
@@ -886,20 +837,12 @@ mod tests {
     /// A shader that writes through views it picks: its buffer is found when
     /// it comes to it in turn, and what it writes from then on is landed.
     #[test]
-<<<<<<< HEAD
     #[ignore = "wants VICTORY_RELAY=2 VICTORY_RELAY_COPY=1 VICTORY_PICKED_WRITES=2 VICTORY_PICKED_MB=1 and a process of its own"]
-=======
-    #[ignore = "wants VICTORY_RELAY=2 VICTORY_RELAY_COPY=1 VICTORY_PICKED_WRITES=1 VICTORY_PICKED_MB=1 and a process of its own"]
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn writes_through_picked_views_come_back() {
         let Some(host) = host() else {
             return;
         };
-<<<<<<< HEAD
         assert!(crate::picked::on(), "set VICTORY_PICKED_WRITES=2");
-=======
-        assert!(crate::picked::on(), "set VICTORY_PICKED_WRITES=1");
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let (title, start, shadow) = title(0x6666, true);
         crate::picked::shown(vec![(shadow.clone(), start as u64, (start + LEN) as u64)], true);
         let at = (37 << 16) + 512;
@@ -1006,11 +949,7 @@ mod tests {
     }
 
     #[test]
-<<<<<<< HEAD
     #[ignore = "wants VICTORY_RELAY=2 VICTORY_RELAY_COPY=1 VICTORY_CARD_ALL=1 and a process of its own"]
-=======
-    #[ignore = "wants VICTORY_RELAY=2 VICTORY_RELAY_COPY=1 and a process of its own"]
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn each_submission_reads_its_own_copy_in_pc_memory() {
         each_reads_its_own(256 << 10, 0x8888, std::env::var_os("VICTORY_CARD_ALL").is_some_and(|v| v == "1"));
     }
@@ -1070,13 +1009,10 @@ mod tests {
             let mut expected: Vec<(usize, Vec<u8>, String)> = Vec::new();
             let mut told = String::new();
             for submission in 0..1 + next(5) {
-<<<<<<< HEAD
                 // What a shader of this submission wrote, or a copy of it: a
                 // fill of it reads title memory, where that is only once it
                 // has landed.
                 let mut shaders = [vec![false; ALL], vec![false; ALL], vec![false; ALL]];
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 for _ in 0..next(6) {
                     let (b, at) = (next(3), next(OWN / 64) * 64);
                     let value = next(255) as u8 + 1;
@@ -1092,7 +1028,6 @@ mod tests {
                 if next(3) == 0 {
                     slow.record(&list, 4 + next(12));
                 }
-<<<<<<< HEAD
                 let mut last: Option<(usize, usize, usize)> = None;
                 for op in 0..1 + next(10) {
                     let word = |next: &mut dyn FnMut(usize) -> usize| OWN + next((ALL - OWN - 256) / 4) * 4;
@@ -1118,11 +1053,6 @@ mod tests {
                             want.truncate(n);
                             expected.push((place, want, format!("s{submission} op{op}: fill of {b}+{at:#x} {n:#x}")));
                         }
-=======
-                for op in 0..1 + next(10) {
-                    let word = |next: &mut dyn FnMut(usize) -> usize| OWN + next((ALL - OWN - 256) / 4) * 4;
-                    match next(5) {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         0 | 1 => {
                             let (d, s) = (next(2), next(3));
                             let n = 4 * (1 + next(64));
@@ -1134,12 +1064,9 @@ mod tests {
                             assert!(list.place_copy(made[d].0 + to, made[s].0 + from, n), "done in the list");
                             let bytes = model[s][from..from + n].to_vec();
                             model[d][to..to + n].copy_from_slice(&bytes);
-<<<<<<< HEAD
                             let of_shaders = shaders[s][from..from + n].to_vec();
                             shaders[d][to..to + n].copy_from_slice(&of_shaders);
                             last = Some((d, to, n));
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                             told += &format!("\n  s{submission} op{op}: copy {d}+{to:#x} <- {s}+{from:#x} {n:#x}");
                         }
                         2 => {
@@ -1150,10 +1077,7 @@ mod tests {
                             shadow.gpu_writes(&list, (*start + at) as u64, n as u64);
                             write(host, &list, shadow, at, &vec![value; n]);
                             model[b][at..at + n].fill(value);
-<<<<<<< HEAD
                             shaders[b][at..at + n].fill(true);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                             told += &format!("\n  s{submission} op{op}: shader {b}+{at:#x} {n:#x} = {value:#x}");
                         }
                         _ => {
@@ -1295,7 +1219,6 @@ mod tests {
         }
     }
 
-<<<<<<< HEAD
     /// A list that copies constants into a buffer flights in the air may
     /// write and draws with them, over and over: its submission waits for none
     /// of those flights, and the fill has the copy's bytes. Without
@@ -1758,8 +1681,6 @@ mod tests {
         assert_eq!(wrong, if on { 0 } else { 8 });
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Declared writes beside the title's own, in the same 64 KiB pieces and
     /// dword by dword, flights landing while later ones are in the air: in
     /// the end title memory and the card hold what each wrote last. (A byte

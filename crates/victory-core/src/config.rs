@@ -15,15 +15,12 @@ use crate::policy::ensure_outside_repo;
 pub struct Config {
     /// The user's dump of the title.
     pub game_dir: Option<PathBuf>,
-<<<<<<< HEAD
     /// Folder containing the PC FidelityFX upscaler for the optional FSR profile.
     pub fidelityfx_dir: Option<PathBuf>,
     /// Folder containing NVIDIA Streamline SDK DLLs (`sl.interposer.dll`,
     /// `sl.dlss.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `nvngx_dlss*.dll`)
     /// for optional DLSS Super Resolution and DLSS Frame Generation.
     pub streamline_dir: Option<PathBuf>,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Root for all derived data. Always outside the repository.
     pub cache_dir: PathBuf,
     /// What titles write and must keep (persistent local storage). Never
@@ -46,11 +43,8 @@ struct FileConfig {
 #[serde(deny_unknown_fields)]
 struct FilePaths {
     game_dir: Option<PathBuf>,
-<<<<<<< HEAD
     fidelityfx_dir: Option<PathBuf>,
     streamline_dir: Option<PathBuf>,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     cache_dir: Option<PathBuf>,
     data_dir: Option<PathBuf>,
     #[serde(default)]
@@ -107,11 +101,8 @@ impl Config {
             .map_or_else(|| default_dir("data"), Ok)?;
         Ok(Config {
             game_dir: env_path("VICTORY_GAME_DIR").or(file.game_dir),
-<<<<<<< HEAD
             fidelityfx_dir: env_path("VICTORY_FIDELITYFX_DIR").or(file.fidelityfx_dir),
             streamline_dir: env_path("VICTORY_STREAMLINE_DIR").or(file.streamline_dir),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             cache_dir,
             data_dir,
             test_titles,
@@ -153,35 +144,15 @@ fn subdir(root: &Path, sub: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
-<<<<<<< HEAD
 /// `%LOCALAPPDATA%/revictory/<name>` (elsewhere the XDG or home cache). It was
 /// `victory` until 2026-11-28; nothing there is looked for any more.
 fn default_dir(name: &str) -> Result<PathBuf> {
-=======
-/// The folder for everything of ours (settings, logs, caches, saves,
-/// downloads) when `VICTORY_HOME` names one: for a full C: drive, e.g.
-/// `setx VICTORY_HOME D:\victory`. Else `%LOCALAPPDATA%\victory`.
-pub fn home_override() -> Option<PathBuf> {
-    std::env::var_os("VICTORY_HOME").filter(|v| !v.is_empty()).map(PathBuf::from)
-}
-
-/// `%LOCALAPPDATA%/victory/<name>` (elsewhere the XDG or home cache), or
-/// `VICTORY_HOME/<name>`.
-fn default_dir(name: &str) -> Result<PathBuf> {
-    if let Some(home) = home_override() {
-        return Ok(home.join(name));
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let base = std::env::var_os("LOCALAPPDATA")
         .or_else(|| std::env::var_os("XDG_CACHE_HOME"))
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .context("cannot determine a user directory; set VICTORY_CACHE_DIR and VICTORY_DATA_DIR")?;
-<<<<<<< HEAD
     Ok(base.join("revictory").join(name))
-=======
-    Ok(base.join("victory").join(name))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 #[cfg(test)]

@@ -20,11 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
-<<<<<<< HEAD
 use std::io::{Read, Write};
-=======
-use std::io::{Read, Seek, SeekFrom, Write};
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -35,17 +31,12 @@ use windows::core::PCSTR;
 use super::Shader;
 use super::host::{GraphicsState, HostPipeline};
 
-<<<<<<< HEAD
 mod writer;
 
 const SHADERS: &str = "known-shaders.bin";
 const PIPELINES: &str = "known-pipelines.bin";
 /// Compiler crashes and hangs recorded by `victory warm` and the runtime guard.
 pub const WARM_BAD_FILE: &str = "warm-bad.txt";
-=======
-const SHADERS: &str = "known-shaders.bin";
-const PIPELINES: &str = "known-pipelines.bin";
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Stages by their number in the files.
 const STAGES: [&str; 8] =
     ["vertex", "pixel", "domain", "hull", "geometry", "compute", "amplification", "mesh"];
@@ -65,7 +56,6 @@ struct Book {
     added: usize,
 }
 
-<<<<<<< HEAD
 struct Recorder {
     book: Mutex<Book>,
     writer: writer::Writer,
@@ -74,24 +64,13 @@ struct Recorder {
 static BOOK: OnceLock<Option<Recorder>> = OnceLock::new();
 
 fn book() -> Option<&'static Recorder> {
-=======
-static BOOK: OnceLock<Option<Mutex<Book>>> = OnceLock::new();
-
-fn book() -> Option<&'static Mutex<Book>> {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     BOOK.get_or_init(|| {
         let dir = super::library::folder().filter(|_| on())?;
         std::fs::create_dir_all(&dir).ok()?;
         let mut keys = HashSet::new();
         let mut shaders = HashSet::new();
         let ends = [
-<<<<<<< HEAD
             walk_shaders(&dir, |_, hash, _, _| { let _ = shaders.insert(hash); }),
-=======
-            walk_shaders(&dir, |_, hash, _, _| {
-                shaders.insert(hash);
-            }),
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             walk_pipelines(&dir, |_, bytes| {
                 keys.extend(bytes.first_chunk::<16>().copied());
             }),
@@ -105,41 +84,22 @@ fn book() -> Option<&'static Mutex<Book>> {
             }
         }
         tracing::info!(pipelines = keys.len(), shaders = shaders.len(), "title pipelines known from earlier runs");
-<<<<<<< HEAD
         Some(Recorder {
             writer: writer::Writer::start(flush).ok()?,
             book: Mutex::new(Book { dir, keys, shaders, new: Default::default(), added: 0 }),
         })
-=======
-        let spawned = std::thread::Builder::new().name("victory-known".into()).spawn(|| {
-            loop {
-                std::thread::sleep(std::time::Duration::from_secs(2));
-                flush();
-            }
-        });
-        spawned.ok()?;
-        Some(Mutex::new(Book { dir, keys, shaders, new: Default::default(), added: 0 }))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     })
     .as_ref()
 }
 
 /// The title created a pipeline.
 pub(super) fn note(key: &str, shaders: &[Arc<Shader>], graphics: Option<&GraphicsState>) {
-<<<<<<< HEAD
     let Some(recorder) = book() else { return };
-=======
-    let Some(book) = book() else { return };
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let mut id = [0u8; 16];
     for (at, b) in id.iter_mut().enumerate() {
         *b = key.get(2 * at..2 * at + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).unwrap_or(0);
     }
-<<<<<<< HEAD
     let mut book = recorder.book.lock().unwrap_or_else(|e| e.into_inner());
-=======
-    let mut book = book.lock().unwrap_or_else(|e| e.into_inner());
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if shaders.is_empty() || !book.keys.insert(id) {
         return;
     }
@@ -167,7 +127,6 @@ pub(super) fn note(key: &str, shaders: &[Arc<Shader>], graphics: Option<&Graphic
     book.added += 1;
 }
 
-<<<<<<< HEAD
 /// Appends pipelines noted since the last successful write, if the book is active.
 pub fn flush() {
     let Some(Some(recorder)) = BOOK.get() else { return };
@@ -187,31 +146,20 @@ fn flush_book(book: &Mutex<Book>) {
     static WRITER: Mutex<()> = Mutex::new(());
     let _writer = WRITER.lock().unwrap_or_else(|e| e.into_inner());
     let (dir, mut new, added) = {
-=======
-/// Writes what was noted.
-fn flush() {
-    let Some(Some(book)) = BOOK.get() else { return };
-    let (dir, new, added) = {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut book = book.lock().unwrap_or_else(|e| e.into_inner());
         if book.added == 0 {
             return;
         }
         (book.dir.clone(), std::mem::take(&mut book.new), std::mem::take(&mut book.added))
     };
-<<<<<<< HEAD
     for (file, bytes) in [SHADERS, PIPELINES].into_iter().zip(&mut new) {
         if bytes.is_empty() {
             continue;
         }
-=======
-    for (file, bytes) in [SHADERS, PIPELINES].iter().zip(&new) {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let written = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(dir.join(file))
-<<<<<<< HEAD
             .and_then(|f| append_bytes(f, bytes));
         if let Err(e) = written {
             let mut book = book.lock().unwrap_or_else(|e| e.into_inner());
@@ -224,18 +172,12 @@ fn flush() {
             book.added += added;
             drop(book);
             tracing::warn!(error = %e, file, "keeping unwritten title pipelines for retry");
-=======
-            .and_then(|mut f| f.write_all(bytes));
-        if let Err(e) = written {
-            tracing::warn!(error = %e, file, "title pipelines not written down");
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             return;
         }
     }
     tracing::info!(pipelines = added, "title pipelines written down");
 }
 
-<<<<<<< HEAD
 /// A failed append may already have written a prefix of a record.
 fn append_bytes(mut out: impl Write, bytes: &mut Vec<u8>) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind};
@@ -255,8 +197,6 @@ fn append_bytes(mut out: impl Write, bytes: &mut Vec<u8>) -> std::io::Result<()>
     result
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Calls `f` with each container's stage, hash, place and length; where the
 /// last whole one ends.
 fn walk_shaders(dir: &Path, mut f: impl FnMut(u8, [u8; 32], u64, u32)) -> u64 {
@@ -308,7 +248,6 @@ pub fn keys(dir: &Path) -> Vec<String> {
     all
 }
 
-<<<<<<< HEAD
 /// Priority order when choosing a pipeline's primary shader for grouping:
 /// heavier stages (pixel, compute, mesh) dominate DXIL -> ISA compile time,
 /// so grouping state variants by their primary shader lets the first variant
@@ -351,8 +290,6 @@ pub fn keys_with_groups(dir: &Path) -> Vec<(String, [u8; 32])> {
     all
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// What a driver's cached pipelines depend on besides the title's: the
 /// translator with its settings, and the driver.
 pub fn fingerprint() -> String {
@@ -361,7 +298,6 @@ pub fn fingerprint() -> String {
     if let Some(host) = crate::host::host() {
         h.update(&host.driver().to_le_bytes());
     }
-<<<<<<< HEAD
     h.finalize().to_hex()[..16].to_owned()
 }
 
@@ -427,19 +363,10 @@ pub fn parse_bad_keys(text: &str, fingerprint: &str) -> HashSet<String> {
 
 /// The translations of earlier runs are in `dir` (the pipeline library is
 /// not used unless [`use_library`] is also called).
-=======
-    h.update(&super::samplers::order());
-    h.finalize().to_hex()[..16].to_owned()
-}
-
-/// The translations of earlier runs are in `dir` (the pipeline library is
-/// not used: what is made here is the driver's to keep).
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub fn use_translations(dir: PathBuf) {
     crate::shader_cache::use_shader_cache(dir);
 }
 
-<<<<<<< HEAD
 /// Enables `ID3D12PipelineLibrary1` persistence in a warm worker so compiled
 /// PSOs are written directly into `host-pipelines*.bin` (used on NVIDIA where
 /// the library stores compiled SASS directly).
@@ -687,64 +614,12 @@ pub fn make(
         return Vec::new();
     };
     worker.make_batch(which, threads, each)
-=======
-/// The translations and the host pipeline library of a run are in the cache
-/// folder `shaders`'s neighbours: what [`make`] makes from now on is stored in
-/// that library (`victory preload`), which the runs load at their start.
-pub fn use_library(shaders: PathBuf) {
-    super::library::use_pipeline_cache(shaders.with_file_name("pipelines"));
-    crate::shader_cache::use_shader_cache(shaders);
-}
-
-/// Writes the library [`use_library`] filled.
-pub fn keep_library() {
-    super::library::save(true);
-}
-
-/// Makes the host pipelines of those of `which` (numbers in the file) and
-/// lets each go again: the driver's cache on disk keeps them. `each` is told
-/// the number before, and what came of it after: milliseconds and whether
-/// there is one.
-pub fn make(dir: &Path, which: &[usize], mut each: impl FnMut(usize, Option<(f64, bool)>)) {
-    let mut places = HashMap::new();
-    walk_shaders(dir, |stage, hash, at, len| {
-        places.insert(hash, (stage, at, len));
-    });
-    let Ok(mut file) = std::fs::File::open(dir.join(SHADERS)) else { return };
-    let wanted: HashSet<usize> = which.iter().copied().collect();
-    let mut entries = HashMap::new();
-    walk_pipelines(dir, |n, bytes| {
-        if wanted.contains(&n) {
-            entries.insert(n, bytes.to_vec());
-        }
-    });
-    let mut read = |hash: &[u8; 32]| {
-        let &(_, at, len) = places.get(hash)?;
-        let mut bytes = vec![0; len as usize];
-        file.seek(SeekFrom::Start(at)).ok()?;
-        file.read_exact(&mut bytes).ok()?;
-        Some(bytes)
-    };
-    for n in which {
-        let Some(entry) = entries.get(n) else { continue };
-        each(*n, None);
-        let began = std::time::Instant::now();
-        let made = parse(entry, &mut read)
-            .and_then(|(shaders, g)| HostPipeline::new(&shaders, g.as_deref()))
-            .is_some();
-        each(*n, Some((began.elapsed().as_secs_f64() * 1e3, made)));
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 #[allow(clippy::type_complexity)]
 fn parse(
     entry: &[u8],
-<<<<<<< HEAD
     shader: &impl Fn(&'static str, &[u8; 32]) -> Option<Arc<Shader>>,
-=======
-    read: &mut impl FnMut(&[u8; 32]) -> Option<Vec<u8>>,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 ) -> Option<(Vec<Arc<Shader>>, Option<Box<GraphicsState>>)> {
     let mut rest = entry.get(16..)?;
     let (&count, after) = rest.split_first()?;
@@ -755,11 +630,7 @@ fn parse(
         rest = after;
         let mut hash = [0; 32];
         hash.copy_from_slice(&head[1..]);
-<<<<<<< HEAD
         shaders.push(shader(STAGES.get(usize::from(head[0]))?, &hash)?);
-=======
-        shaders.push(super::shader(STAGES.get(usize::from(head[0]))?, &read(&hash)?));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
     let (&graphics, rest) = rest.split_first()?;
     let g = match graphics {
@@ -913,7 +784,6 @@ impl GraphicsState {
     }
 }
 
-<<<<<<< HEAD
 /// Diagnostics of `victory warm`'s processes (`VICTORY_WARM_FAULTS=<file>`):
 /// an access violation in one appends a line to the file before the process
 /// ends as it would anyway: the pipeline being made and how many came before
@@ -1031,14 +901,11 @@ mod fault_log {
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-<<<<<<< HEAD
     fn failed_open_retries_before_later_records() {
         for blocked in [SHADERS, PIPELINES] {
             let tmp = tempfile::tempdir().unwrap();
@@ -1084,8 +951,6 @@ mod tests {
     }
 
     #[test]
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn a_state_comes_back_as_it_was() {
         let mut g = GraphicsState { sample_mask: 7, depth_bounds: true, ..Default::default() };
         g.rasterizer.DepthBias = -3;
@@ -1143,7 +1008,6 @@ mod tests {
         assert_eq!(seen, [(5, 9, 37, 4)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
-<<<<<<< HEAD
 
     #[test]
     fn bad_keys_expire_with_fingerprint_and_skip_comments() {
@@ -1208,6 +1072,4 @@ mod tests {
             ])
         );
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

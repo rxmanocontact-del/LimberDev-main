@@ -17,29 +17,20 @@ use windows_sys::Win32::Foundation::{
 };
 
 use windows_sys::Win32::System::Diagnostics::Debug::{
-<<<<<<< HEAD
     AddVectoredExceptionHandler, CONTEXT, EXCEPTION_POINTERS, IMAGE_RUNTIME_FUNCTION_ENTRY, M128A,
     ReadProcessMemory, RtlLookupFunctionEntry, RtlVirtualUnwind, SetUnhandledExceptionFilter,
     UNW_FLAG_NHANDLER,
-=======
-    AddVectoredExceptionHandler, CONTEXT, EXCEPTION_POINTERS, M128A, RtlLookupFunctionEntry,
-    RtlVirtualUnwind, SetUnhandledExceptionFilter, UNW_FLAG_NHANDLER,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 };
 use windows_sys::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
     GetModuleFileNameW, GetModuleHandleExW,
 };
-<<<<<<< HEAD
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_IMAGE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
     PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
     VirtualQuery,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadStackLimits};
-=======
-use windows_sys::Win32::System::Threading::GetCurrentThreadStackLimits;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
 /// Frames listed per report.
@@ -130,11 +121,8 @@ pub fn report_crashes() {
         unsafe { report_unhandled(info) };
         EXCEPTION_CONTINUE_SEARCH
     }
-<<<<<<< HEAD
     // Read the switch now, not first inside a handler.
     unwind_checks_enabled();
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // SAFETY: registers handlers that only read the exception they are
     // given; the title's own filter, once it sets one, takes the place of
     // ours and calls `report_unhandled` first.
@@ -643,7 +631,6 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
         let said = title_output();
         eprint!("{said}");
         text.push_str(&said);
-<<<<<<< HEAD
         // Every thread's stack, for what the faulting one waited on (the
         // title's watchdog crashes on purpose when another thread hangs).
         // SAFETY: forwarded from the caller: an exception being dispatched
@@ -653,8 +640,6 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
             eprint!("{l}");
             text.push_str(&l);
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         append_to_log(&text);
     }
     #[cfg(feature = "diagnostics")]
@@ -672,22 +657,14 @@ unsafe fn report(what: &str, info: *const EXCEPTION_POINTERS, to_file: bool) {
 /// Return addresses of the faulting thread's frames, from the faulting
 /// instruction up, by the unwind data of each image (the Windows loader
 /// registered it for title images too). Code without unwind data (our
-<<<<<<< HEAD
 /// thunks, leaf functions) is taken to have its return address at `rsp`;
 /// with `VICTORY_UNWIND_CHECKS` on (the default), only at the first frame.
-=======
-/// thunks, leaf functions) is taken to have its return address at `rsp`.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn unwind(context: CONTEXT) -> Vec<u64> {
     let (mut low, mut high) = (0, 0);
     // SAFETY: writes the current thread's stack bounds.
     unsafe { GetCurrentThreadStackLimits(&mut low, &mut high) };
     let mut frames = Vec::with_capacity(MAX_FRAMES);
-<<<<<<< HEAD
     unwind_into(context, low, high, &mut frames, unwind_checks_enabled());
-=======
-    unwind_into(context, low, high, &mut frames);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     frames
 }
 
@@ -695,7 +672,6 @@ fn unwind(context: CONTEXT) -> Vec<u64> {
 #[repr(C, align(16))]
 pub(crate) struct Aligned16(pub(crate) CONTEXT);
 
-<<<<<<< HEAD
 /// Whether the stack walk checks each code address, unwind record and stack
 /// range before it reads them. Read once: [`report_crashes`] reads it before
 /// title code runs, so the exception handler and a walk of a suspended
@@ -716,12 +692,6 @@ pub(crate) fn unwind_into(
     frames: &mut Vec<u64>,
     checks: bool,
 ) {
-=======
-/// [`unwind`] for any thread of the process, its stack being `low..high`;
-/// pushes no more than `MAX_FRAMES`, so it does not allocate when `frames`
-/// has that capacity (another thread may be suspended holding the heap).
-pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mut Vec<u64>) {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // `RtlVirtualUnwind` writes the context with 16-byte aligned stores, and
     // windows-sys declares `CONTEXT` without that alignment: a by-value copy on
     // the stack can land 8 bytes off and fault (seen in a debug build).
@@ -731,7 +701,6 @@ pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mu
     while frames.len() < MAX_FRAMES {
         // Stop where reading the stack would fault inside this handler.
         let rsp = context.Rsp as usize;
-<<<<<<< HEAD
         if rsp < low || rsp.checked_add(8).is_none_or(|end| end > high) {
             break;
         }
@@ -782,21 +751,6 @@ pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mu
             let (mut data, mut frame) = (null_mut(), 0);
             // SAFETY: `entry` belongs to `image` and the context is our aligned copy.
             // The checked path bounds the stack reads and checks the image ranges above.
-=======
-        if rsp < low || rsp + 8 > high {
-            break;
-        }
-        let mut image = 0;
-        // SAFETY: looks up the function table entry covering `Rip`, if any.
-        let entry = unsafe { RtlLookupFunctionEntry(context.Rip, &mut image, null_mut()) };
-        if entry.is_null() {
-            // SAFETY: `rsp` is inside this thread's stack.
-            context.Rip = unsafe { (rsp as *const u64).read() };
-            context.Rsp += 8;
-        } else {
-            let (mut data, mut frame) = (null_mut(), 0);
-            // SAFETY: `entry` belongs to `image`; the context is our copy.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             unsafe {
                 RtlVirtualUnwind(
                     UNW_FLAG_NHANDLER,
@@ -810,19 +764,14 @@ pub(crate) fn unwind_into(context: CONTEXT, low: usize, high: usize, frames: &mu
                 )
             };
         }
-<<<<<<< HEAD
         if context.Rip == 0 || (checks && (context.Rsp <= rsp as u64 || context.Rsp >= high as u64))
         {
-=======
-        if context.Rip == 0 {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             break;
         }
         frames.push(context.Rip);
     }
 }
 
-<<<<<<< HEAD
 struct UnwindInfo {
     stack_bytes: usize,
     save_end: usize,
@@ -1097,8 +1046,6 @@ fn stack_reads_end(
     None
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// `module+rva`, or the bare address.
 pub fn locate(address: usize) -> String {
     module_of(address).unwrap_or_else(|| format!("{address:#x}"))
@@ -1181,7 +1128,6 @@ mod tests {
     /// helper's name for the message.
     type Expected = (&'static str, fn() -> Captured);
 
-<<<<<<< HEAD
     #[test]
     fn bounds_unwind_allocations_and_saves() {
         // SET_FPREG rbp,16; ALLOC_SMALL 32; PUSH_NONVOL rbp.
@@ -1279,8 +1225,6 @@ mod tests {
         assert!(frames.starts_with(&[stub as u64, pc]), "{frames:x?}");
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// The runtime function entry start covering `at`: the image base the
     /// lookup writes, plus the entry's `BeginAddress`. Asking the system for
     /// both sides of the comparison means a thunk or an incremental-link jump

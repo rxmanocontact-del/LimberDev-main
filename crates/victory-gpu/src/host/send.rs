@@ -22,14 +22,8 @@
 use super::*;
 use crate::shadow::Shadow;
 
-<<<<<<< HEAD
 pub(super) const fn own() -> bool {
     true
-=======
-pub(super) fn own() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_SEND_OWN").is_none_or(|v| v != "0"))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Runs up to this many bytes go as pairs.
@@ -43,7 +37,6 @@ fn short(at: usize, len: usize) -> bool {
 /// Whether a run of `len` bytes at offset `at` of a copy in the card's memory
 /// is no copy command of its own, but pairs of one dispatch.
 pub(crate) fn goes_as_words(at: usize, len: usize) -> bool {
-<<<<<<< HEAD
     short(at, len)
 }
 
@@ -51,28 +44,6 @@ pub(crate) fn goes_as_words(at: usize, len: usize) -> bool {
 /// in by whole words so they dispatch as pairs instead of single-byte copies.
 pub(crate) const fn words_under() -> bool {
     true
-=======
-    own() && short(at, len)
-}
-
-/// Whether the title's bytes that go in under flights' writes
-/// (`Shadow::merge_under_writes`) go in by whole words
-/// (`VICTORY_UNDER_WORDS=0`: by the bytes that changed, as before).
-///
-/// By bytes nearly every run (a float's three low bytes) was a copy command
-/// of its own, and a submission with more than 4,096 of them stood until the
-/// flights had landed: 4 to 14 ms of a steady frame (session play-1125-0203:
-/// "more changed runs than a submission sends up"), for some 20 KB. Whole
-/// words are pairs of one dispatch, and are not counted.
-///
-/// A word is taken to be the title's or the shaders', not shared: where the
-/// title changed a byte of a word of which a flight's shader writes another
-/// byte, that byte is as it was before the flight. The landing rests on the
-/// same ([`crate::shadow::exact_back`]).
-pub(crate) fn words_under() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| own() && std::env::var_os("VICTORY_UNDER_WORDS").is_none_or(|v| v != "0"))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 const SCATTER: &str = r#"
@@ -125,11 +96,8 @@ pub(super) struct Memory {
     buffer: ID3D12Resource,
     data: usize,
     size: u64,
-<<<<<<< HEAD
     /// When its submission came back (`crate::host::now_ms`).
     used: u64,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 // SAFETY: a D3D12 object (free-threaded) and its mapping, with one owner.
@@ -138,39 +106,9 @@ unsafe impl Send for Memory {}
 /// What submissions that have run gave back.
 static SPARE: Mutex<Vec<Memory>> = Mutex::new(Vec::new());
 
-<<<<<<< HEAD
 /// At most this much is kept (of the card's memory, with [`on_card`]).
 fn kept() -> u64 {
     if on_card() { 256 << 20 } else { 768 << 20 }
-=======
-/// At most this much is kept (of the card's memory, with [`on_card`]): 768 MiB of upload
-/// memory where the PC's memory caches are kept long ([`crate::host::ram_keep`]), 256 MiB
-/// where they are not (PCs of 32 GiB and less, and `VICTORY_RAM_KEEP=0`, the `--low-memory`
-/// preset's). Upload memory is charged to the process's commit whole, kept or not, and
-/// submissions send some 40 MB a frame (Jason's House, 2026-11-29), so 256 MiB still holds
-/// several frames of it. `VICTORY_SEND_KEPT_MB=<n>` sets it.
-fn kept() -> u64 {
-    static KEPT: OnceLock<u64> = OnceLock::new();
-    *KEPT.get_or_init(|| {
-        let set = std::env::var("VICTORY_SEND_KEPT_MB").ok().and_then(|v| v.trim().parse::<u64>().ok());
-        kept_for(set, on_card(), crate::host::ram_keep())
-    })
-}
-
-/// [`kept`] from its settings.
-fn kept_for(set_mb: Option<u64>, on_card: bool, ram_keep: bool) -> u64 {
-    match set_mb {
-        Some(mb) => mb << 20,
-        None if on_card || !ram_keep => 256 << 20,
-        None => 768 << 20,
-    }
-}
-
-/// The bytes and count of spare memory kept now ([`SPARE`]), for the log.
-pub(super) fn spare() -> (u64, usize) {
-    let spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
-    (spare.iter().map(|m| m.size).sum(), spare.len())
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Whether the memory lies in the card's memory, written by the CPU through
@@ -206,20 +144,13 @@ fn memory(host: &Host, size: u64) -> Option<Memory> {
         buffer,
         data: data as usize,
         size,
-<<<<<<< HEAD
         used: 0,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     })
 }
 
 /// The submission has run.
-<<<<<<< HEAD
 pub(super) fn give_back(mut memory: Memory) {
     memory.used = super::now_ms();
-=======
-pub(super) fn give_back(memory: Memory) {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let mut spare = SPARE.lock().unwrap_or_else(|e| e.into_inner());
     spare.push(memory);
     spare.sort_by_key(|m| std::cmp::Reverse(m.size));
@@ -228,7 +159,6 @@ pub(super) fn give_back(memory: Memory) {
     }
 }
 
-<<<<<<< HEAD
 /// Lets go of memory no submission used for a while, past 64 MB of it
 /// (`crate::vram::trim_idle`): a submission that sends more than 256 MB leaves
 /// a buffer of 512 MB behind, kept for the run before.
@@ -245,8 +175,6 @@ pub(super) fn trim() {
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Since the last frame-rate line: bytes copied, runs copied, words stored,
 /// microseconds of taking them out of the CPU sides.
 pub(super) static STATS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
@@ -262,11 +190,8 @@ struct Copy {
 pub(super) struct Own {
     memory: Memory,
     copies: Vec<Copy>,
-<<<<<<< HEAD
     /// Bytes of memory used.
     used: u64,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Runs whose pairs are one piece of work.
@@ -333,11 +258,7 @@ pub(super) fn take(host: &Host, dirty: &[(std::sync::Arc<Shadow>, Vec<(usize, us
     STATS[2].fetch_add(copies.iter().map(|c| u64::from(c.pairs.1)).sum(), Ordering::Relaxed);
     crate::shadow::copy_all(moves);
     STATS[3].fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
-<<<<<<< HEAD
     Some(Own { memory, copies, used: at })
-=======
-    Some(Own { memory, copies })
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 impl Own {
@@ -353,7 +274,6 @@ impl Own {
         list: &ID3D12GraphicsCommandList,
         dirty: &[(std::sync::Arc<Shadow>, Vec<(usize, usize)>)],
         looked: impl Fn(&Shadow) -> bool,
-<<<<<<< HEAD
         from: Option<&ID3D12Resource>,
     ) {
         // (With `crate::host::upq`: a copy of the memory in the card's.)
@@ -396,31 +316,6 @@ impl Own {
                 && (hashed || has_pairs)
             {
                 last.push(transition(buffer, was, read));
-=======
-    ) {
-        let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        let write = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-        let dest = D3D12_RESOURCE_STATE_COPY_DEST;
-        let (mut first, mut last) = (Vec::new(), Vec::new());
-        for ((shadow, _), copy) in dirty.iter().zip(&self.copies) {
-            for &(a, from, n) in &copy.runs {
-                // SAFETY: the caller's; live buffers, ranges inside them.
-                unsafe { list.CopyBufferRegion(&shadow.buffer, a as u64, &self.memory.buffer, from, n as u64) };
-            }
-            let mut state = (looked(shadow) || !copy.runs.is_empty()).then_some(dest);
-            if copy.pairs.1 > 0 {
-                if let Some(was) = state {
-                    first.push(transition(&shadow.buffer, was, write));
-                }
-                state = Some(write);
-            }
-            let hashed = shadow.card_sides().is_some_and(|(_, before, _)| before.is_some());
-            if let Some(was) = state
-                && hashed
-                && (!copy.runs.is_empty() || copy.pairs.1 > 0)
-            {
-                last.push(transition(&shadow.buffer, was, read));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
         }
         // SAFETY: the caller's; live objects.
@@ -433,15 +328,9 @@ impl Own {
             {
                 list.SetComputeRootSignature(&pass.root);
                 list.SetPipelineState(&pass.pso);
-<<<<<<< HEAD
                 list.SetComputeRootShaderResourceView(1, source.GetGPUVirtualAddress());
                 for ((shadow, _), copy) in dirty.iter().zip(&self.copies).filter(|(_, c)| c.pairs.1 > 0) {
                     list.SetComputeRootUnorderedAccessView(2, shadow.buffer.GetGPUVirtualAddress() + shadow.card_offset());
-=======
-                list.SetComputeRootShaderResourceView(1, self.memory.buffer.GetGPUVirtualAddress());
-                for ((shadow, _), copy) in dirty.iter().zip(&self.copies).filter(|(_, c)| c.pairs.1 > 0) {
-                    list.SetComputeRootUnorderedAccessView(2, shadow.buffer.GetGPUVirtualAddress());
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     const MOST: u32 = 64 * D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
                     let (at, words) = copy.pairs;
                     let mut done = 0;
@@ -460,31 +349,13 @@ impl Own {
         }
     }
 
-<<<<<<< HEAD
     /// The memory and the bytes of it used.
     pub(super) fn source(&self) -> (&ID3D12Resource, u64) {
         (&self.memory.buffer, self.used)
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// The memory, to be kept until the submission has run.
     pub(super) fn memory(self) -> Memory {
         self.memory
     }
 }
-<<<<<<< HEAD
-=======
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn spare_memory_kept_follows_the_ram_keep_rule() {
-        assert_eq!(super::kept_for(None, false, true), 768 << 20);
-        assert_eq!(super::kept_for(None, false, false), 256 << 20);
-        assert_eq!(super::kept_for(None, true, true), 256 << 20);
-        assert_eq!(super::kept_for(Some(64), false, true), 64 << 20);
-        assert_eq!(super::kept_for(Some(0), false, false), 0);
-    }
-}
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

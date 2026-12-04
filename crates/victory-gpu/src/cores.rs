@@ -2,15 +2,9 @@
 //! of cores. `cpu_sets` and `keep_on_fast_cores` are fxceless/victory-fork's
 //! (`framelog.rs`, commit 0b0074e0, GPL-3.0-or-later, as this).
 
-<<<<<<< HEAD
 /// The system's processor sets of group 0: each one's id, its efficiency
 /// class (higher is faster) and its core (which two of them may share).
 fn cpu_sets() -> Vec<(u32, u8, u8)> {
-=======
-/// The system's processor sets of group 0: each one's id and its efficiency
-/// class (higher is faster).
-fn cpu_sets() -> Vec<(u32, u8)> {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     use windows_sys::Win32::System::SystemInformation::{GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION};
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
     let mut bytes = 0u32;
@@ -30,18 +24,13 @@ fn cpu_sets() -> Vec<(u32, u8)> {
         // SAFETY: the record's type is CpuSet (the only one there is).
         let set = unsafe { &info.Anonymous.CpuSet };
         if set.Group == 0 {
-<<<<<<< HEAD
             sets.push((set.Id, set.EfficiencyClass, set.CoreIndex));
-=======
-            sets.push((set.Id, set.EfficiencyClass));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         at += info.Size as usize;
     }
     sets
 }
 
-<<<<<<< HEAD
 /// The bytes of the last-level cache each processor set of group 0 shares,
 /// by set id (none known: empty).
 fn l3_of_sets() -> Vec<(u32, u32)> {
@@ -123,16 +112,11 @@ fn cache_cores() -> bool {
 
 /// The sets of the fastest class, if there are slower ones too.
 fn fast_by_class(sets: &[(u32, u8, u8)]) -> Vec<u32> {
-=======
-/// The sets of the fastest class, if there are slower ones too.
-fn fast_of(sets: &[(u32, u8)]) -> Vec<u32> {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let best = sets.iter().map(|c| c.1).max().unwrap_or(0);
     let fast: Vec<u32> = sets.iter().filter(|c| c.1 == best).map(|c| c.0).collect();
     if fast.len() == sets.len() { Vec::new() } else { fast }
 }
 
-<<<<<<< HEAD
 /// The sets on the largest last-level cache (`l3`: bytes by set id), if
 /// another one is smaller and the largest serves at least eight sets.
 fn fast_by_cache(sets: &[(u32, u8, u8)], l3: &[(u32, u32)]) -> Vec<u32> {
@@ -292,8 +276,6 @@ pub(crate) fn settle() {
     );
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// `VICTORY_FAST_CORES`: 0: no thread asks; 1: the threads a frame waits for
 /// one by one; 2 (the default): the threads they share their work with too;
 /// 3: those that work beside the rest as well (lists translated, descriptors
@@ -325,53 +307,24 @@ pub(crate) fn keep_many_on_fast_cores(what: &str) {
     ask(what, 3);
 }
 
-<<<<<<< HEAD
 fn ask(what: &str, from: u32) {
     use windows_sys::Win32::System::Threading::{
         GetCurrentThreadId, OpenThread, THREAD_SET_LIMITED_INFORMATION,
     };
-=======
-/// The priority our own threads that a frame waits for, and those they share
-/// their work with, run at (`VICTORY_HELPER_PRIORITY=<n>`, a thread priority
-/// from -2 to 2; not given: as made, normal, the submitting thread above
-/// normal). A frame's timeline in the first gameplay area (run timeline,
-/// 2026-11-26) had such threads woken and not running yet for 4-11 ms of its
-/// chain: the listing threads up to 5.4 ms at a time, while the title's own
-/// workers held every processor.
-fn helper_priority() -> Option<i32> {
-    static PRIORITY: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
-    *PRIORITY.get_or_init(|| {
-        std::env::var("VICTORY_HELPER_PRIORITY").ok().and_then(|v| v.trim().parse::<i32>().ok()).map(|p| p.clamp(-2, 2))
-    })
-}
-
-fn ask(what: &str, from: u32) {
-    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, SetThreadSelectedCpuSets};
-    if let Some(priority) = helper_priority() {
-        // SAFETY: this thread's own priority.
-        let set = unsafe { SetThreadPriority(GetCurrentThread(), priority) } != 0;
-        tracing::debug!(what, priority, set, "the thread's priority (VICTORY_HELPER_PRIORITY)");
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if stage() < from {
         return;
     }
     static FAST: std::sync::OnceLock<(Vec<u32>, usize)> = std::sync::OnceLock::new();
     let (fast, of) = FAST.get_or_init(|| {
         let sets = cpu_sets();
-<<<<<<< HEAD
         // (whether there can be fast sets at all: `VICTORY_CACHE_CORES` may
         // change while the title runs, and `settle` follows it)
         (fast_sets(&sets, false), sets.len())
-=======
-        (fast_of(&sets), sets.len())
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     });
     // All alike (or nothing known): nothing to ask for.
     if fast.is_empty() {
         return;
     }
-<<<<<<< HEAD
     // SAFETY: our own thread; the handle stays open.
     let thread = unsafe { OpenThread(THREAD_SET_LIMITED_INFORMATION, 0, GetCurrentThreadId()) };
     if thread.is_null() {
@@ -630,62 +583,6 @@ fn title_settle() {
     let all = process_set();
     for (n, t) in TITLE.lock().unwrap_or_else(|e| e.into_inner()).iter().enumerate() {
         title_place(t, n, all, free);
-=======
-    // SAFETY: our own thread and a list of the system's own set ids.
-    let ok = unsafe { SetThreadSelectedCpuSets(GetCurrentThread(), fast.as_ptr(), fast.len() as u32) };
-    if ok == 0 {
-        tracing::warn!(what, error = %std::io::Error::last_os_error(), "the thread could not be kept on the fast cores");
-    } else {
-        tracing::info!(what, fast = fast.len(), of, "the thread is kept on the fast cores (VICTORY_FAST_CORES=0: not)");
-    }
-}
-
-/// Whether the threads the submitting thread waits for run at its priority
-/// (`VICTORY_HELPER_PRIORITY`, on unless `0`; `VICTORY_AB` can flip it while
-/// the title runs): above normal, ahead of the title's threads and of the
-/// threads that translate lists. They are the threads that spread its work
-/// (`shadow::wide`, the pools of `land`), the one that makes the heaps'
-/// records and the one that passes over the heap's views beside the lists.
-///
-/// On a processor with six cores (i5-12400F, 12 threads) the title's threads
-/// and eight translating lists kept every core busy, and the submitting
-/// thread (above normal since `queue::behind`) stood waiting for helpers at
-/// normal priority that were not running. Measured with `VICTORY_AB` in one
-/// run (run10, Series S at 540p, medians of 5-second windows in the world,
-/// off / on): 8.6 / 9.6 fps, refreshes 23.1 / 17.6 ms a frame, waiting for
-/// the heaps' records 6.2 / 2.5 ms, the card idle behind the submitting
-/// thread 24.7 / 13.2 ms. Lowering the translating threads below normal as
-/// well made each list call about 5 % slower, with no clear gain of its own.
-fn helpers_raised() -> bool {
-    crate::toggled!("VICTORY_HELPER_PRIORITY")
-}
-
-/// A helper's priority ([`helpers_raised`]). [`Self::keep`] is called before
-/// each piece of work; it asks the system only when the switch has changed.
-pub(crate) struct Priority {
-    applied: Option<bool>,
-}
-
-impl Priority {
-    pub(crate) fn new() -> Self {
-        let mut priority = Self { applied: None };
-        priority.keep();
-        priority
-    }
-
-    pub(crate) fn keep(&mut self) {
-        use windows_sys::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL, THREAD_PRIORITY_NORMAL,
-        };
-        let on = helpers_raised();
-        if self.applied == Some(on) {
-            return;
-        }
-        let priority = if on { THREAD_PRIORITY_ABOVE_NORMAL } else { THREAD_PRIORITY_NORMAL };
-        // SAFETY: our own thread.
-        unsafe { SetThreadPriority(GetCurrentThread(), priority) };
-        self.applied = Some(on);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 }
 
@@ -695,7 +592,6 @@ mod tests {
 
     #[test]
     fn the_fast_cores_are_those_of_the_best_class_if_there_is_a_worse_one() {
-<<<<<<< HEAD
         assert_eq!(fast_by_class(&[(256, 1, 0), (257, 1, 0), (258, 0, 2)]), [256, 257]);
         assert!(fast_by_class(&[(256, 0, 0), (257, 0, 1)]).is_empty());
         let three = [(256, 1, 0), (257, 1, 0), (258, 0, 2)];
@@ -998,12 +894,4 @@ mod tests {
         assert_eq!(fast_sets(&sets, true), (0..16).collect::<Vec<_>>());
         assert_eq!(fast_sets(&sets, false), (0..16).collect::<Vec<_>>());
     }
-=======
-        assert_eq!(fast_of(&[(256, 1), (257, 1), (258, 0)]), [256, 257]);
-        assert!(fast_of(&[(256, 0), (257, 0)]).is_empty());
-        assert!(fast_of(&[]).is_empty());
-        assert!(!cpu_sets().is_empty());
-        std::thread::spawn(|| keep_on_fast_cores("test")).join().unwrap();
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

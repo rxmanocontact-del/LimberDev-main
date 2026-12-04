@@ -11,7 +11,6 @@
 //!
 //! What the records charge the list's budget is as for records clamped
 //! alone, times the executions that read them.
-<<<<<<< HEAD
 //!
 //! Two switches change the pass's shape ([`Shape`]), not what it bounds:
 //!
@@ -33,15 +32,12 @@
 //!   between them: in capture-2 24 of the 218 passes followed a full table
 //!   and 7 a fifth source. Replayed without the 30 passes it saves
 //!   (`--join-clamps`): 0.8 ms.
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 use windows::Win32::Graphics::Direct3D12::*;
 
 use super::{Clamp, uav_barrier};
 use crate::host::transition;
 
-<<<<<<< HEAD
 /// The jobs of a pass of the default shape.
 pub(crate) const JOBS: u32 = 256;
 /// The jobs of a wide one (`VICTORY_INDIRECT_BATCH_WIDE=1`).
@@ -55,21 +51,10 @@ pub(crate) const SLOT: u32 = 32;
 pub(crate) const SOURCES: usize = 4;
 /// The most a pass of any shape reads.
 pub(crate) const MOST_SOURCES: usize = 8;
-=======
-/// The jobs of one pass.
-pub(crate) const JOBS: u32 = 256;
-/// The bytes of its table in upload memory: the count, then the jobs.
-pub(crate) const TABLE: u64 = 16 + 16 * JOBS as u64;
-/// The bytes of a clamped record's place in the scratch buffer.
-pub(crate) const SLOT: u32 = 32;
-/// The source buffers a pass can read.
-pub(crate) const SOURCES: usize = 4;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The most executions charged by one job: the most a record costs (2^26)
 /// as often still fits 32 bits.
 pub(crate) const TIMES: u32 = 31;
 
-<<<<<<< HEAD
 /// The bytes of a table of `jobs` jobs.
 pub(crate) const fn table_bytes(jobs: u32) -> u64 {
     16 + 16 * jobs as u64
@@ -207,35 +192,10 @@ RWByteAddressBuffer budget : register(u1);
 /// Groups of 64, each charging the budget with a compare and swap (after
 /// [`OUT`] and [`BOUND`]).
 const BODY: &str = r#"
-=======
-pub(crate) const SOURCE: &str = r#"
-#define RS "SRV(t0), SRV(t1), SRV(t2), SRV(t3), SRV(t4), UAV(u0), UAV(u1)"
-ByteAddressBuffer src0 : register(t0);
-ByteAddressBuffer src1 : register(t1);
-ByteAddressBuffer src2 : register(t2);
-ByteAddressBuffer src3 : register(t3);
-// The count, 12 bytes of nothing, then per job: source (bits 0-1), kind
-// (4-7), words (8-11) and the executions that read it (16-31); the
-// record's offset in the source; its place in the scratch buffer; nothing.
-ByteAddressBuffer jobs : register(t4);
-RWByteAddressBuffer dst_args : register(u0);
-RWByteAddressBuffer budget : register(u1);
-static const uint BUDGET = 1u << 27;
-static const uint GROUPS = 1u << 20;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 groupshared uint costs[64];
 groupshared uint fits[64];
 groupshared uint largest_asked;
 groupshared uint all_asked;
-<<<<<<< HEAD
-=======
-uint load(uint source, uint at) {
-    if (source == 0) return src0.Load(at);
-    if (source == 1) return src1.Load(at);
-    if (source == 2) return src2.Load(at);
-    return src3.Load(at);
-}
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 [RootSignature(RS)]
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
@@ -251,51 +211,14 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
         largest_asked = 0;
         all_asked = 0;
     }
-<<<<<<< HEAD
-=======
-    // As the clamp of one execution (`super::SOURCE`) bounds them.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if (active) {
         job = jobs.Load4(16 + id.x * 16);
         kind = (job.x >> 4) & 15;
         words = min((job.x >> 8) & 15, 5);
         for (uint w = 0; w < words; w++) {
-<<<<<<< HEAD
             record[w] = load(job.x & 15, job.y + w * 4);
         }
         bound(kind, record, cost, asked);
-=======
-            record[w] = load(job.x & 3, job.y + w * 4);
-        }
-        if (kind <= 1) {
-            if (record[0] >= 1u << 23) {
-                record[0] = 0;
-                record[1] = 0;
-            }
-            record[1] = min(record[1], (1u << 26) / max(record[0], 1u));
-            cost = record[0] * record[1];
-        } else if (kind == 2) {
-            uint3 g = uint3(record[0], record[1], record[2]);
-            g = min(g, uint3(g.x <= WIDEST ? WIDEST : 65535u, 65535u, 65535u));
-            if ((g.y != 0 && g.x > GROUPS / g.y) || (g.z != 0 && g.x * g.y > GROUPS / g.z)) {
-                g = uint3(0, 0, 0);
-            }
-            cost = g.x * g.y * g.z * 64u;
-            record[0] = g.x;
-            record[1] = g.y;
-            record[2] = g.z;
-        } else {
-            if (record[0] > 65535u) {
-                record[0] = 0;
-                record[1] = 0;
-                record[2] = 0;
-            }
-            asked = record[0];
-            record[1] = min(record[1], 1u);
-            record[2] = min(record[2], 1u);
-            cost = record[0] * record[1] * record[2] * 128u;
-        }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         cost *= job.x >> 16;
     }
     costs[gi] = cost;
@@ -371,7 +294,6 @@ void main(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex) {
 }
 "#;
 
-<<<<<<< HEAD
 /// One group: a prefix sum of the costs says which records fit (after
 /// [`OUT`] and [`BOUND`]). Sums saturate at `SAT`, one past the budget: two
 /// of them still fit 32 bits.
@@ -478,8 +400,6 @@ void main(uint3 group : SV_GroupID, uint gi : SV_GroupIndex) {
 }
 "#;
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The words of a record of `kind` (PC argument numbering).
 pub(crate) fn words(kind: u32) -> Option<u32> {
     super::min_stride(kind).map(|bytes| bytes / 4)
@@ -490,7 +410,6 @@ pub(crate) fn job(source: u32, kind: u32, times: u32) -> u32 {
     source | (kind << 4) | (words(kind).unwrap_or(0) << 8) | (times << 16)
 }
 
-<<<<<<< HEAD
 /// The jobs of a pass as the CPU fills them ([`Shape::source`]), and where it
 /// keeps which record is where.
 #[derive(Default)]
@@ -504,19 +423,6 @@ pub(crate) struct Table {
     /// The host copies it can read, by number ([`crate::shadow::Shadow::id`];
     /// 0: none).
     sources: [u64; MOST_SOURCES],
-=======
-/// The jobs of a pass as the CPU fills them ([`SOURCE`]), and where it
-/// keeps which record is where.
-#[derive(Default)]
-pub(crate) struct Table {
-    /// The table in upload memory ([`TABLE`] bytes).
-    at: usize,
-    /// The place of the first clamped record in the scratch buffer.
-    base: u32,
-    /// The host copies it can read, by number ([`crate::shadow::Shadow::id`];
-    /// 0: none).
-    sources: [u64; SOURCES],
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// How many executions each job is charged for so far.
     times: Vec<u32>,
     /// The job of a record (source, offset, kind).
@@ -524,7 +430,6 @@ pub(crate) struct Table {
 }
 
 impl Table {
-<<<<<<< HEAD
     /// A table of [`JOBS`] jobs at `at`, with no job yet.
     ///
     /// # Safety
@@ -550,18 +455,6 @@ impl Table {
             *to = *from;
         }
         Table { at: at as usize, base, jobs, sources: named, ..Table::default() }
-=======
-    /// A table at `at`, with no job yet.
-    ///
-    /// # Safety
-    /// `at` is [`TABLE`] bytes of mapped upload memory, 4-byte aligned, that
-    /// live until the list that reads them is recorded and is not run
-    /// before.
-    pub(crate) unsafe fn new(at: *mut u8, base: u32, sources: [u64; SOURCES]) -> Table {
-        // SAFETY: the caller's.
-        unsafe { at.cast::<u32>().write_volatile(0) };
-        Table { at: at as usize, base, sources, ..Table::default() }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     /// The place in the scratch buffer of the record of `kind` at `offset`
@@ -569,11 +462,7 @@ impl Table {
     /// there is none. `None` if the pass cannot read that copy or has no
     /// room for another job.
     pub(crate) fn place(&mut self, id: u64, offset: u64, kind: u32) -> Option<u64> {
-<<<<<<< HEAD
         let source = self.sources.iter().position(|&s| s == id && s != 0)? as u32;
-=======
-        let source = self.sources.iter().position(|&s| s == id)? as u32;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let offset = u32::try_from(offset).ok().filter(|o| o.is_multiple_of(4))?;
         offset.checked_add(words(kind)? * 4)?;
         let key = (source, offset, kind);
@@ -588,20 +477,12 @@ impl Table {
             return Some(place(i));
         }
         let i = self.times.len() as u32;
-<<<<<<< HEAD
         if i == self.jobs {
-=======
-        if i == JOBS {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             return None;
         }
         self.times.push(1);
         self.known.insert(key, i);
-<<<<<<< HEAD
         // SAFETY: inside the table: fewer than `jobs` jobs before it.
-=======
-        // SAFETY: inside the table: fewer than [`JOBS`] jobs before it.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         unsafe {
             let to = table.add(4 + 4 * i as usize);
             to.write_volatile(job(source, kind, 1));
@@ -614,7 +495,6 @@ impl Table {
     }
 }
 
-<<<<<<< HEAD
 /// Whether the wait before a batch and its scratch buffer's move go with the
 /// barriers held for the list's next use (`VICTORY_JOIN_CLAMP_BARRIERS=1`,
 /// with `VICTORY_JOIN_BARRIERS=1`): one call with the title's barriers
@@ -642,18 +522,6 @@ pub(super) fn record(
     (dst, before): (&ID3D12Resource, D3D12_RESOURCE_STATES),
     budget: u64,
     sources: &[u64],
-=======
-/// Records the pass over the table at `jobs` (a host address) into `dst`,
-/// which is in state `before` and left in `INDIRECT_ARGUMENT`: after every
-/// earlier shader write (the title's argument passes), before what reads
-/// the clamped records.
-pub(super) fn record(
-    c: &Clamp,
-    l: &ID3D12GraphicsCommandList,
-    (dst, before): (&ID3D12Resource, D3D12_RESOURCE_STATES),
-    budget: u64,
-    sources: [u64; SOURCES],
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     jobs: u64,
 ) {
     let after = transition(
@@ -661,7 +529,6 @@ pub(super) fn record(
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
         D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,
     );
-<<<<<<< HEAD
     let first = [uav_barrier(), transition(dst, before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)];
     // SAFETY: an open list; our root signature and pipeline; live buffers:
     // the sources and the table are read in the common state (promoted).
@@ -680,30 +547,11 @@ pub(super) fn record(
         l.SetComputeRootUnorderedAccessView(n + 1, dst.GetGPUVirtualAddress());
         l.SetComputeRootUnorderedAccessView(n + 2, budget);
         l.Dispatch(shape.groups(), 1, 1);
-=======
-    // SAFETY: an open list; our root signature and pipeline; live buffers:
-    // the sources and the table are read in the common state (promoted).
-    unsafe {
-        l.ResourceBarrier(&[
-            uav_barrier(),
-            transition(dst, before, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-        ]);
-        l.SetComputeRootSignature(&c.root);
-        l.SetPipelineState(&c.pso);
-        for (i, source) in sources.into_iter().enumerate() {
-            l.SetComputeRootShaderResourceView(i as u32, source);
-        }
-        l.SetComputeRootShaderResourceView(SOURCES as u32, jobs);
-        l.SetComputeRootUnorderedAccessView(SOURCES as u32 + 1, dst.GetGPUVirtualAddress());
-        l.SetComputeRootUnorderedAccessView(SOURCES as u32 + 2, budget);
-        l.Dispatch(JOBS.div_ceil(64), 1, 1);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // Nothing else the pass writes is read before the next full wait
         // (the budget, by the next pass): only the records have to be there.
         l.ResourceBarrier(&[after]);
     }
 }
-<<<<<<< HEAD
 
 /// Same as [`record`], recording through [`crate::host::rec::Rec`] so that:
 /// - when `join_first` ([`join_barriers`]) is set, `first` coalesces with
@@ -753,5 +601,3 @@ pub(super) fn record_rec(
         rec.barriers(&[after]);
     }
 }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

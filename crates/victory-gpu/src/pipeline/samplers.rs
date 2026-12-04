@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 //! Static samplers given to the card's driver in one order in every process
 //! under `VICTORY_NVIDIA`.
 //!
@@ -26,40 +25,6 @@
 //! disables it). Non-NVIDIA adapters are untouched.
 
 use std::collections::{HashMap, HashSet};
-=======
-//! Static samplers given to the card's driver in one order in every process.
-//!
-//! The driver (NVIDIA, 4070 SUPER) keeps static samplers in a table of its
-//! own, in the order in which a process first makes each, and a compiled
-//! pipeline holds its samplers' places in that table (`library`'s
-//! `with_static_samplers`). The driver's cache on disk finds a pipeline again
-//! only where those places are the same. The title's pipelines are made by
-//! several threads in the order the title asks for them, so the places
-//! differed from run to run and from the processes of `victory warm`:
-//!
-//! - 120 pipelines made by `victory warm --these` from a folder never used
-//!   before: 13.6 s the first time, 0.6 s again in the same order, 2.5 s in
-//!   the reverse order (compiled again), 0.6 s in the reverse order again.
-//! - The title started to its menu from a folder whose pipelines `victory
-//!   warm` had all made: 15 pipelines a second with 12 processors busy for
-//!   13 s, on the first start and on every later one; the opening then ran
-//!   at 3 to 9 frames a second for 30 s with up to 900 draws dropped
-//!   (launcher run rel3, 2026-11-27). The driver's cache grew by 46 MB with
-//!   every such start. A folder used for two days of runs held 6.0 GB of
-//!   such variants and found most of them.
-//!
-//! So every distinct static sampler is written to a list in the cache
-//! ([`FILE`], one line each, in the order first met), and every process
-//! makes them all in that order when its device is made ([`prime`]), in root
-//! signatures of their own that live as long as the process: a sampler's
-//! place is then its line in the list, whoever asks first. A sampler met
-//! later ([`know`]) is added at the end, by one process at a time. The title
-//! has 28 in all (the driver's table holds 2,032).
-//!
-//! `VICTORY_SAMPLER_ORDER=0`: in the order each process makes them, as before.
-
-use std::collections::HashSet;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, RwLock};
@@ -69,54 +34,31 @@ use victory_shader::emit::StaticSampler;
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
 use windows::Win32::Graphics::Direct3D12::*;
 
-<<<<<<< HEAD
 /// The list of primed static samplers, beside the pipeline library.
 const FILE: &str = "static-samplers.txt";
 
 /// A static sampler descriptor as passed to D3D12: filter, address U/V/W,
 /// mip LOD bias bits, max anisotropy, comparison func, border color,
 /// min/max LOD bits.
-=======
-/// The list, beside the pipeline library.
-const FILE: &str = "static-samplers.txt";
-
-/// A sampler as the host is given it: filter, the three address modes, the
-/// LOD bias (bits), the anisotropy, the comparison, the border, the least
-/// and the greatest LOD (bits).
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 type Words = [u32; 10];
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-<<<<<<< HEAD
 /// Samplers already created in this process, for [`know`]'s fast path.
-=======
-/// Those made so far in this process, for [`know`]'s quick answer.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 static SEEN: RwLock<Option<HashSet<Words>>> = RwLock::new(None);
 
 struct Made {
     known: HashSet<Words>,
-<<<<<<< HEAD
     /// Kept alive for the lifetime of the process so the driver preserves
     /// each static sampler's internal table index.
     kept: Vec<ID3D12RootSignature>,
 }
 
 // SAFETY: D3D12 root signatures are free-threaded; these are only held alive.
-=======
-    /// The root signatures that hold them: kept, so that the driver keeps
-    /// their places.
-    kept: Vec<ID3D12RootSignature>,
-}
-
-// SAFETY: D3D12 objects are free-threaded; these are only held.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 unsafe impl Send for Made {}
 
 static MADE: Mutex<Option<Made>> = Mutex::new(None);
 
-<<<<<<< HEAD
 /// Samplers primed at device creation and their fixed table indices.
 static PRIMED: OnceLock<HashMap<Words, u32>> = OnceLock::new();
 
@@ -138,67 +80,6 @@ pub(crate) fn aniso_point_mip(device: &ID3D12Device) -> bool {
     *ANISO_POINT_MIP.get_or_init(|| {
         let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS19::default();
         // SAFETY: feature query writes a struct of matching size.
-=======
-fn on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_SAMPLER_ORDER").is_none_or(|v| v != "0"))
-}
-
-/// The list is kept in `dir` (the pipelines' folder of the cache) from now on.
-pub(crate) fn use_folder(dir: PathBuf) {
-    let _ = DIR.set(dir);
-}
-
-/// What `victory warm` adds to its fingerprint: pipelines made with the
-/// samplers in another order are not the driver's to find again.
-pub(crate) fn order() -> Vec<u8> {
-    if !on() {
-        return Vec::new();
-    }
-    // (The text names the scheme: changed when the samplers came to be made
-    // first of all, before Streamline has the device.)
-    let mut bytes = b"static samplers in one order, made first\n".to_vec();
-    if let Some(listed) = DIR.get().and_then(|d| std::fs::read(d.join(FILE)).ok()) {
-        bytes.extend(listed);
-    }
-    bytes
-}
-
-/// Makes the samplers of the list, in its order: called when the device is
-/// made, before anything else has a static sampler.
-pub(crate) fn prime(device: &ID3D12Device) {
-    if on() {
-        let made = sync(device, &[]);
-        tracing::info!(samplers = made, "static samplers made in the order of the cache's list");
-    }
-}
-
-/// A shader with these static samplers is about to get a pipeline, or was
-/// translated: those not yet in the list are added to it and made.
-pub(crate) fn know(samplers: &[StaticSampler]) {
-    if samplers.is_empty() || !on() {
-        return;
-    }
-    // Not `host()`: a translation must not open the device.
-    let Some(host) = crate::host::host_made() else { return };
-    let supported = aniso_point_mip(&host.device);
-    let words: Vec<Words> = samplers.iter().map(|s| words(s, supported)).collect();
-    {
-        let seen = SEEN.read().unwrap_or_else(|e| e.into_inner());
-        if seen.as_ref().is_some_and(|seen| words.iter().all(|w| seen.contains(w))) {
-            return;
-        }
-    }
-    sync(&host.device, &words);
-}
-
-fn aniso_point_mip(device: &ID3D12Device) -> bool {
-    static SUPPORTED: OnceLock<bool> = OnceLock::new();
-    *SUPPORTED.get_or_init(|| {
-        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS19::default();
-        // SAFETY: the feature query writes the structure of the given size
-        // (as `host::HostPipeline::new` asks it).
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         unsafe {
             device.CheckFeatureSupport(
                 D3D12_FEATURE_D3D12_OPTIONS19,
@@ -211,7 +92,6 @@ fn aniso_point_mip(device: &ID3D12Device) -> bool {
     })
 }
 
-<<<<<<< HEAD
 /// Sets the folder holding [`FILE`] (the pipeline cache folder).
 pub(crate) fn use_folder(dir: PathBuf) {
     let _ = DIR.set(dir);
@@ -312,8 +192,6 @@ pub(crate) fn know_own(device: &ID3D12Device, blob: &[u8]) {
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn words(s: &StaticSampler, aniso_point_mip_supported: bool) -> Words {
     let [u, v, w] = s.address;
     [
@@ -343,18 +221,12 @@ fn parse(line: &str) -> Option<Words> {
     given.next().is_none().then_some(words)
 }
 
-<<<<<<< HEAD
-=======
-/// The list's file, open for this process alone (others wait in their own
-/// call of this), or `None` without a folder or after ten seconds.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn open_alone() -> Option<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     let dir = DIR.get()?;
     let _ = std::fs::create_dir_all(dir);
     let began = Instant::now();
     loop {
-<<<<<<< HEAD
         match std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -369,31 +241,13 @@ fn open_alone() -> Option<std::fs::File> {
             }
             Err(e) => {
                 tracing::warn!(error = %e, "static sampler list could not be opened");
-=======
-        match std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0).open(dir.join(FILE)) {
-            Ok(file) => return Some(file),
-            Err(e) if began.elapsed() < Duration::from_secs(10) => {
-                // (32: another process has it open.)
-                let _ = e;
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(e) => {
-                tracing::warn!(error = %e, "the list of static samplers could not be opened; their order is this process's own");
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 return None;
             }
         }
     }
 }
 
-<<<<<<< HEAD
 fn sync(device: &ID3D12Device, mine: &[Words]) -> (usize, Vec<Words>) {
-=======
-/// Makes what the list holds and this process has not made yet, in the
-/// list's order, then `mine` where new (added to the list). How many this
-/// process has made in all.
-fn sync(device: &ID3D12Device, mine: &[Words]) -> usize {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
     let made = made.get_or_insert_with(|| Made { known: HashSet::new(), kept: Vec::new() });
     let mut file = open_alone();
@@ -415,7 +269,6 @@ fn sync(device: &ID3D12Device, mine: &[Words]) -> usize {
             added.push('\n');
         }
     }
-<<<<<<< HEAD
     let mut taken = Vec::with_capacity(new.len());
     for w in &new {
         match root_with(device, w) {
@@ -424,12 +277,6 @@ fn sync(device: &ID3D12Device, mine: &[Words]) -> usize {
                 taken.push(*w);
             }
             Err(e) => tracing::warn!(error = %e, sampler = line(w), "primed static sampler refused"),
-=======
-    for w in &new {
-        match root_with(device, w) {
-            Ok(root) => made.kept.push(root),
-            Err(e) => tracing::warn!(error = %e, sampler = line(w), "a static sampler of the list was refused"),
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
     }
     if let Some(file) = &mut file
@@ -439,26 +286,15 @@ fn sync(device: &ID3D12Device, mine: &[Words]) -> usize {
             added.insert(0, '\n');
         }
         if let Err(e) = file.seek(SeekFrom::End(0)).and_then(|_| file.write_all(added.as_bytes())) {
-<<<<<<< HEAD
             tracing::warn!(error = %e, "static sampler list was not written");
-=======
-            tracing::warn!(error = %e, "the list of static samplers was not written");
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
     }
     drop(file);
     let mut seen = SEEN.write().unwrap_or_else(|e| e.into_inner());
     seen.get_or_insert_default().extend(new);
-<<<<<<< HEAD
     (made.known.len(), taken)
 }
 
-=======
-    made.known.len()
-}
-
-/// A root signature with the one static sampler `w`.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn root_with(device: &ID3D12Device, w: &Words) -> windows::core::Result<ID3D12RootSignature> {
     let sampler = D3D12_STATIC_SAMPLER_DESC {
         Filter: D3D12_FILTER(w[0] as i32),
@@ -485,13 +321,8 @@ fn root_with(device: &ID3D12Device, w: &Words) -> windows::core::Result<ID3D12Ro
             },
         },
     };
-<<<<<<< HEAD
     // SAFETY: `desc` points at `sampler` for the call duration; serialized
     // bytes are read before `blob` drops.
-=======
-    // SAFETY: the description points at `sampler`, which lives through the
-    // call; the blob is read in full before it is released.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     unsafe {
         let mut blob: Option<ID3DBlob> = None;
         D3D12SerializeVersionedRootSignature(&desc, &mut blob, None)?;
@@ -506,18 +337,13 @@ mod tests {
     use super::*;
 
     #[test]
-<<<<<<< HEAD
     fn sampler_line_round_trips() {
-=======
-    fn a_line_reads_back_as_its_sampler() {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let w: Words = [0x15, 3, 3, 3, 0, 1, 1, 0, 0, 0x4140_0000];
         assert_eq!(parse(&line(&w)), Some(w));
         assert_eq!(parse("15 3 3"), None);
         assert_eq!(parse("15 3 3 3 0 1 1 0 0 41400000 7"), None);
         assert_eq!(parse(""), None);
     }
-<<<<<<< HEAD
 
     #[test]
     fn sampler_ordering_is_gated_by_nvidia_mode() {
@@ -527,6 +353,4 @@ mod tests {
         assert!(enabled_for(true, Some("1")));
         assert!(!enabled_for(true, Some("0")));
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

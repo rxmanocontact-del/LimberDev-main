@@ -21,20 +21,12 @@
 #![allow(non_snake_case)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
-<<<<<<< HEAD
 use std::cell::RefCell;
-=======
-use std::borrow::Cow;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ffi::{CStr, c_char, c_void};
 use std::os::windows::fs::FileExt;
 use std::os::windows::io::FromRawHandle;
-<<<<<<< HEAD
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-=======
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering};
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 
 use victory_formats::bcpack::{self, Tables};
@@ -182,47 +174,30 @@ extern "system" fn create_status_array(
     );
     let entries = (0..capacity).map(|_| AtomicI32::new(S_OK)).collect();
     let written = (0..capacity).map(|_| AtomicU64::new(0)).collect();
-<<<<<<< HEAD
     let written_us = (0..capacity).map(|_| AtomicU64::new(0)).collect();
     let array = Instance::create(
         Object::new("dstorage status array", &STATUS_VTABLE),
         StatusArray { entries, written, written_us },
-=======
-    let array = Instance::create(
-        Object::new("dstorage status array", &STATUS_VTABLE),
-        StatusArray { entries, written },
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     );
     put(out, array)
 }
 
-<<<<<<< HEAD
 /// The queue's description (`dstorage_xs.h`, `DSTORAGE_QUEUE_DESC1`, which
 /// queue creation 0x50 takes): source type, capacity, priority, name, then
 /// the queue options, whose bit 0 turns auto-submission off. The title sets
 /// it: its queues run only what it submits ([`half_submits`]).
-=======
-/// The queue's description: as in 2020 (source type, capacity, priority,
-/// name), plus a field the title sets to 1.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[repr(C)]
 struct QueueDesc {
     source_type: u64,
     capacity: u16,
     priority: i8,
     name: *const c_char,
-<<<<<<< HEAD
     options: u64,
 }
 
 /// `DSTORAGE_QUEUE_OPTIONS` bit 0.
 const AUTO_SUBMIT_DISABLED: u64 = 1;
 
-=======
-    unknown: u64,
-}
-
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 extern "system" fn create_queue(
     _: Factory,
     desc: *const QueueDesc,
@@ -239,11 +214,7 @@ extern "system" fn create_queue(
         capacity = desc.capacity,
         priority = desc.priority,
         name,
-<<<<<<< HEAD
         options = desc.options,
-=======
-        unknown = desc.unknown,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         iid = iid_text(iid),
         "dstorage: queue"
     );
@@ -253,12 +224,8 @@ extern "system" fn create_queue(
     let mut lanes = scheduler.lock();
     let id = lanes.next_id;
     lanes.next_id += 1;
-<<<<<<< HEAD
     let mut lane = Lane::new(desc.priority, desc.capacity);
     lane.auto_submit = desc.options & AUTO_SUBMIT_DISABLED == 0;
-=======
-    let lane = Lane::new(desc.priority, desc.capacity);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     lanes.lanes.insert(id, lane);
     drop(lanes);
     put(
@@ -267,7 +234,6 @@ extern "system" fn create_queue(
     )
 }
 
-<<<<<<< HEAD
 /// The title asks for 32 MiB and stops if this fails.
 ///
 /// `VICTORY_DSTORAGE_STAGING_MB=<n>`: at least that much (codec-d/cool_fox
@@ -277,18 +243,6 @@ extern "system" fn set_staging_buffer_size(_: Factory, size: u32) -> HRESULT {
     static FLOOR_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     let floor = *FLOOR_MB.get_or_init(|| {
         std::env::var("VICTORY_DSTORAGE_STAGING_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0)
-=======
-/// The title asks for 32 MiB and stops if this fails. Give PC worker threads
-/// enough staging headroom (default 256 MiB) so multi-MB RPF chunks don't
-/// starve the remaining cores.
-extern "system" fn set_staging_buffer_size(_: Factory, size: u32) -> HRESULT {
-    static FLOOR_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-    let floor = *FLOOR_MB.get_or_init(|| {
-        std::env::var("VICTORY_DSTORAGE_STAGING_MB")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .unwrap_or(256)
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }) << 20;
     tracing::info!(size, floor, "dstorage: staging buffer size");
     if let Some(scheduler) = scheduler() {
@@ -527,12 +481,9 @@ struct StatusArray {
     /// For the log: when each entry was written ([`stream_log::now`]); 0
     /// once the title has seen it.
     written: Box<[AtomicU64]>,
-<<<<<<< HEAD
     /// When each entry was written ([`counts::now_us`], always); 0 once the
     /// title has seen it.
     written_us: Box<[AtomicU64]>,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 type Array = *mut Instance<StatusArray>;
@@ -550,7 +501,6 @@ extern "system" fn status_result(this: Array, index: u32) -> HRESULT {
 /// The title polls this (entry 0, a `Sleep(1)` loop) and never
 /// reads the result itself.
 extern "system" fn is_complete(this: Array, index: u32) -> bool {
-<<<<<<< HEAD
     let _doing = crate::title_pump::doing(crate::title_pump::Doing::Status);
     let done = status_result(this, index) != E_PENDING;
     counts::looked(done);
@@ -561,9 +511,6 @@ extern "system" fn is_complete(this: Array, index: u32) -> bool {
             counts::seen(counts::now_us().saturating_sub(at));
         }
     }
-=======
-    let done = status_result(this, index) != E_PENDING;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if done && stream_log::on() {
         // SAFETY: as above.
         let written = &unsafe { &*this }.state.written;
@@ -574,7 +521,6 @@ extern "system" fn is_complete(this: Array, index: u32) -> bool {
     done
 }
 
-<<<<<<< HEAD
 /// Whether entry 0 of the status array at `at` is written, and when
 /// ([`counts::now_us`]; 0 once the title has seen it). `None` if it is not a
 /// status array of ours. For the pump's counts (`title_pump`), which must not
@@ -592,8 +538,6 @@ pub(crate) fn status_state(at: usize) -> Option<(bool, u64)> {
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 static STATUS_VTABLE: Methods<5> = Methods([
     missing::<0> as *const (),
     add_ref_instance::<StatusArray> as *const (),
@@ -652,7 +596,6 @@ struct Lanes {
     /// running them.
     done: (u64, u64, std::time::Duration),
     refused: u64,
-<<<<<<< HEAD
     /// Since the last summary: microseconds with reads waiting while a
     /// worker stood idle, and with a start refused for staging until the
     /// next start; when this was last looked at, and since when starts are
@@ -669,11 +612,6 @@ struct Lanes {
     /// Since the last summary: the request that took longest, the part of it
     /// spent reading its file (ns), its options and destination size.
     longest: Option<(std::time::Duration, u64, u64, u32)>,
-=======
-    /// BCPack bytes written and time spent on them.
-    bcpack: (u64, std::time::Duration),
-    since: Option<std::time::Instant>,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// A queue's requests in the scheduler.
@@ -691,12 +629,9 @@ struct Lane {
     running: BTreeSet<u64>,
     failures: BTreeMap<u64, HRESULT>,
     closed: bool,
-<<<<<<< HEAD
     /// Whether the queue may submit itself once half full (its options
     /// allow it, [`AUTO_SUBMIT_DISABLED`]); only with [`half_submits`].
     auto_submit: bool,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 // SAFETY: requests point into title memory and our own objects, which stay
@@ -736,7 +671,6 @@ fn scheduler() -> Option<&'static Scheduler> {
                     lane_now: [0; 3],
                     done: Default::default(),
                     refused: 0,
-<<<<<<< HEAD
                     queued_idle_us: 0,
                     starved_us: 0,
                     ticked: None,
@@ -745,10 +679,6 @@ fn scheduler() -> Option<&'static Scheduler> {
                     since: None,
                     oldest: order_oldest(),
                     longest: None,
-=======
-                    bcpack: Default::default(),
-                    since: None,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 }),
                 work: Condvar::new(),
                 finished: Condvar::new(),
@@ -756,30 +686,11 @@ fn scheduler() -> Option<&'static Scheduler> {
         })
         .as_ref()?;
     STARTED.call_once(|| {
-<<<<<<< HEAD
         let workers = workers();
-=======
-        // As many workers as processors (`VICTORY_DSTORAGE_WORKERS=<n>`: that many), below
-        // normal priority (`VICTORY_DSTORAGE_PRIORITY=<-2..2>`, 0: normal, as before
-        // 2026-11-27). While a scene streams in, all of them unpack at once: in a crowded
-        // cutscene (timeline tl5, 176 s into a new game, 62 ms a frame) 16 workers ran 10 ms
-        // a frame each beside 8 listing threads of 20 ms, and the threads a frame waits for
-        // stood "woken, not running yet" for 9.5 ms of each frame's chain. Below them in
-        // priority the workers take the processors nobody of the frame wants. The process
-        // runs above normal (`runtime::ahead_of_other_programs`), so they still come before
-        // other programs' threads.
-        let number = |name: &str| std::env::var(name).ok().and_then(|v| v.trim().parse::<i32>().ok());
-        let workers = match number("VICTORY_DSTORAGE_WORKERS") {
-            Some(n) if n > 0 => n as usize,
-            _ => std::thread::available_parallelism().map_or(4, |n| n.get()),
-        };
-        let priority = number("VICTORY_DSTORAGE_PRIORITY").map_or(-1, |p| p.clamp(-2, 2));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let started = (0..workers)
             .filter(|i| {
                 std::thread::Builder::new()
                     .name(format!("dstorage {i}"))
-<<<<<<< HEAD
                     .spawn(|| work(scheduler))
                     .is_ok()
             })
@@ -791,21 +702,6 @@ fn scheduler() -> Option<&'static Scheduler> {
             wake = if wake_one() { "one per read" } else { "all" },
             "dstorage: workers (VICTORY_DSTORAGE_WORKERS, _PRIORITY, _ORDER, _WAKE)"
         );
-=======
-                    .spawn(move || {
-                        #[cfg(windows)]
-                        if priority != 0 {
-                            use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
-                            // SAFETY: this thread's own priority.
-                            unsafe { SetThreadPriority(GetCurrentThread(), priority) };
-                        }
-                        work(scheduler)
-                    })
-                    .is_ok()
-            })
-            .count();
-        tracing::info!(workers = started, priority, "dstorage: workers (VICTORY_DSTORAGE_WORKERS, VICTORY_DSTORAGE_PRIORITY)");
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     });
     Some(scheduler)
 }
@@ -939,7 +835,6 @@ pub(crate) mod stream_log {
     }
 }
 
-<<<<<<< HEAD
 /// What the 5-second line (`Lanes::count`) says of the batches, kept always
 /// (a few atomics a batch): from a status entry's enqueue to its write, of
 /// those held back for the page-mapping copies asked before them
@@ -1152,27 +1047,15 @@ fn work(scheduler: &'static Scheduler) {
             IDLE_WORKERS.fetch_add(1, Ordering::Relaxed);
             lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
             IDLE_WORKERS.fetch_sub(1, Ordering::Relaxed);
-=======
-/// A worker: runs the next read of the most deserving queue.
-fn work(scheduler: &'static Scheduler) {
-    let mut lanes = scheduler.lock();
-    loop {
-        let Some(job) = lanes.start() else {
-            lanes = scheduler.work.wait(lanes).unwrap_or_else(|e| e.into_inner());
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             continue;
         };
         drop(lanes);
         let started = std::time::Instant::now();
         let traced = Traced::start(&job);
         let reading = victory_gpu::timeline::span("streaming: a request");
-<<<<<<< HEAD
         READ_NS.set(0);
         let result = execute(&job.request);
         let read_ns = READ_NS.get();
-=======
-        let result = execute(&job.request);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         reading.end();
         walls_request(&job.request, &result, started);
         stream_log::request(&job, started, &result);
@@ -1181,11 +1064,7 @@ fn work(scheduler: &'static Scheduler) {
         }
         lanes = scheduler.lock();
         lanes.finish(&job, result);
-<<<<<<< HEAD
         lanes.count(&job, started, read_ns);
-=======
-        lanes.count(&job, started);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if std::mem::take(&mut lanes.starved) {
             scheduler.work.notify_all();
         }
@@ -1193,7 +1072,6 @@ fn work(scheduler: &'static Scheduler) {
     }
 }
 
-<<<<<<< HEAD
 /// Workers standing in `work`'s wait for something to start.
 static IDLE_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -1230,15 +1108,6 @@ impl Lanes {
         // The overlay's startup card says how much the title has read.
         #[cfg(windows)]
         victory_gpu::overlay::feed::add_data_read(u64::from(job.request.destination_size));
-=======
-impl Lanes {
-    /// Counts a finished request; every 5 s a debug line sums them up.
-    fn count(&mut self, job: &Job, started: std::time::Instant) {
-        let (requests, bytes, busy) = &mut self.done;
-        *requests += 1;
-        *bytes += u64::from(job.request.destination_size);
-        *busy += started.elapsed();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if job.request.options & BCPACK != 0 {
             self.bcpack.0 += u64::from(job.request.destination_size);
             self.bcpack.1 += started.elapsed();
@@ -1247,7 +1116,6 @@ impl Lanes {
         let elapsed = since.elapsed();
         if elapsed.as_secs() >= 5 {
             let waiting: usize = self.lanes.values().map(|l| l.reads.len()).sum();
-<<<<<<< HEAD
             let running: usize = self.lanes.values().map(|l| l.running.len()).sum();
             let statuses: usize = self.lanes.values().map(|l| l.statuses.len()).sum();
             let reading = READING.swap(0, Ordering::Relaxed) as f64 / 1e9;
@@ -1277,15 +1145,6 @@ impl Lanes {
                 staging_waits = std::mem::take(&mut self.refused),
                 staging_starved_ms = std::mem::take(&mut self.starved_us) / 1000,
                 queued_with_idle_workers_ms = std::mem::take(&mut self.queued_idle_us) / 1000,
-=======
-            let reading = READING.swap(0, Ordering::Relaxed) as f64 / 1e9;
-            tracing::debug!(
-                requests = *requests,
-                mb_per_s = format_args!("{:.1}", *bytes as f64 / elapsed.as_secs_f64() / 1e6),
-                busy_workers = format_args!("{:.2}", busy.as_secs_f64() / elapsed.as_secs_f64()),
-                reading_workers = format_args!("{:.2}", reading / elapsed.as_secs_f64()),
-                staging_waits = std::mem::take(&mut self.refused),
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 bcpack_mb = self.bcpack.0 / 1_000_000,
                 bcpack_workers = format_args!("{:.2}", self.bcpack.1.as_secs_f64() / elapsed.as_secs_f64()),
                 waiting,
@@ -1299,7 +1158,6 @@ impl Lanes {
     }
 
     /// Starts the next read of the class with the least virtual time, from
-<<<<<<< HEAD
     /// its lane that has started the fewest bytes (with [`order_oldest`]: its
     /// lane with the oldest submitted batch), if the staging buffer
     /// has room for it (or nothing else holds any).
@@ -1317,16 +1175,6 @@ impl Lanes {
                 let first = l.reads.front()?.0;
                 Some(if oldest { (first, 0, id) } else { (l.clock, first, id) })
             })
-=======
-    /// its lane that has started the fewest bytes, if the staging buffer
-    /// has room for it (or nothing else holds any).
-    fn start(&mut self) -> Option<Job> {
-        let busy = || self.lanes.iter().filter(|(_, l)| !l.reads.is_empty());
-        let (_, class) = busy().map(|(_, l)| (self.clock[l.class], l.class)).min()?;
-        let (_, _, id) = busy()
-            .filter(|(_, l)| l.class == class)
-            .filter_map(|(&id, l)| Some((l.clock, l.reads.front()?.0, id)))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             .min()?;
         let lane = self.lanes.get_mut(&id)?;
         let &(seq, Read { request, note }) = lane.reads.front()?;
@@ -1334,17 +1182,12 @@ impl Lanes {
         if self.staged > 0 && self.staged + staging > self.staging {
             self.starved = true;
             self.refused += 1;
-<<<<<<< HEAD
             self.starved_since.get_or_insert_with(std::time::Instant::now);
             return None;
         }
         if let Some(since) = self.starved_since.take() {
             self.starved_us += since.elapsed().as_micros() as u64;
         }
-=======
-            return None;
-        }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         lane.reads.pop_front();
         lane.running.insert(seq);
         self.staged += staging;
@@ -1363,10 +1206,7 @@ impl Lanes {
     }
 
     fn finish(&mut self, job: &Job, result: Result<(), HRESULT>) {
-<<<<<<< HEAD
         self.tick();
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         self.staged -= job.staging;
         if let Some(lane) = self.lanes.get_mut(&job.lane) {
             lane.running.remove(&job.seq);
@@ -1378,7 +1218,6 @@ impl Lanes {
     }
 
     /// Moves a queue's enqueued commands to the workers; `early` when the
-<<<<<<< HEAD
     /// title has not asked for it ([`queue`]). Returns the reads it added.
     ///
     /// Each read keeps the number of its place in the queue (a status entry
@@ -1391,12 +1230,6 @@ impl Lanes {
         self.tick();
         let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
             return 0;
-=======
-    /// title has not asked for it ([`queue`]).
-    fn submit(&mut self, id: u64, early: bool) {
-        let Some(class) = self.lanes.get(&id).map(|l| l.class) else {
-            return;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         };
         // A class that had nothing waiting starts from now, not from the
         // credit it left behind.
@@ -1408,17 +1241,12 @@ impl Lanes {
             self.clock[class] = self.clock[class].max(self.now);
         }
         let Some(lane) = self.lanes.get_mut(&id) else {
-<<<<<<< HEAD
             return 0;
-=======
-            return;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         };
         if lane.reads.is_empty() {
             lane.clock = lane.clock.max(self.lane_now[class]);
         }
         trace_batch(id, &lane.unsubmitted, early);
-<<<<<<< HEAD
         let oldest = self.oldest;
         let before = lane.reads.len();
         // Where the reads of the batch being added start in `reads`.
@@ -1429,8 +1257,6 @@ impl Lanes {
                 reads.as_mut_slices().0[from..].sort_by_key(|(_, r)| std::cmp::Reverse(cost(&r.request)));
             }
         };
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         for command in std::mem::take(&mut lane.unsubmitted) {
             let seq = self.next_seq;
             self.next_seq += 1;
@@ -1439,7 +1265,6 @@ impl Lanes {
                     read.note.submitted(&read.request, early);
                     lane.reads.push_back((seq, read));
                 }
-<<<<<<< HEAD
                 Command::Status(status) => {
                     costliest_first(&mut lane.reads, batch);
                     batch = lane.reads.len();
@@ -1451,12 +1276,6 @@ impl Lanes {
         let added = lane.reads.len() - before;
         lane.flush();
         added
-=======
-                Command::Status(status) => lane.statuses.push_back((seq, status)),
-            }
-        }
-        lane.flush();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 }
 
@@ -1472,10 +1291,7 @@ impl Lane {
             running: BTreeSet::new(),
             failures: BTreeMap::new(),
             closed: false,
-<<<<<<< HEAD
             auto_submit: true,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
     }
 
@@ -1486,17 +1302,12 @@ impl Lane {
 
     /// Writes the status entries whose earlier reads have all finished.
     fn flush(&mut self) {
-<<<<<<< HEAD
         while let Some((seq, status)) = self.statuses.front() {
             let seq = *seq;
-=======
-        while let Some(&(seq, _)) = self.statuses.front() {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let waiting = self.reads.front().map(|r| r.0);
             if waiting.into_iter().chain(self.running.first().copied()).any(|s| s < seq) {
                 return;
             }
-<<<<<<< HEAD
             // The page-mapping copies asked before it, still to be done
             // beside the title: written when they are (`aliases_done_now`).
             // On the streaming path of 11:55 (`xmem::streaming_1155`), every
@@ -1531,11 +1342,6 @@ impl Lane {
             }
             counts::written(now_us.saturating_sub(status.enqueued_us), (status.held_us != 0).then(|| now_us.saturating_sub(status.held_us)));
             status.written_us().store(now_us, Ordering::Relaxed);
-=======
-            let Some((_, status)) = self.statuses.pop_front() else {
-                return;
-            };
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let later = self.failures.split_off(&seq);
             let first = std::mem::replace(&mut self.failures, later)
                 .into_values()
@@ -1833,7 +1639,6 @@ struct Status {
     index: u32,
     /// For the log.
     enqueued: u64,
-<<<<<<< HEAD
     /// The page-mapping copies asked for before it (`xmem::aliases_asked`):
     /// it is written only once they are done (the title then uses what the
     /// batch streamed into those pages).
@@ -1845,8 +1650,6 @@ struct Status {
     /// copies (0: never), [`counts::now_us`].
     enqueued_us: u64,
     held_us: u64,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 impl Drop for Status {
@@ -1865,7 +1668,6 @@ impl Status {
         // SAFETY: as above.
         &unsafe { &*self.array }.state.written[self.index as usize]
     }
-<<<<<<< HEAD
 
     fn written_us(&self) -> &AtomicU64 {
         // SAFETY: as above.
@@ -1875,11 +1677,6 @@ impl Status {
 
 extern "system" fn enqueue_request(this: QueueRef, request: *const Request) {
     let _doing = crate::title_pump::doing(crate::title_pump::Doing::Enqueue);
-=======
-}
-
-extern "system" fn enqueue_request(this: QueueRef, request: *const Request) {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // SAFETY: the title passes its request (null tolerated).
     let Some(&request) = (unsafe { request.as_ref() }) else {
         return;
@@ -1889,10 +1686,7 @@ extern "system" fn enqueue_request(this: QueueRef, request: *const Request) {
 }
 
 extern "system" fn enqueue_status(this: QueueRef, array: Array, index: u32) {
-<<<<<<< HEAD
     let _doing = crate::title_pump::doing(crate::title_pump::Doing::Enqueue);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // SAFETY: the title passes an array we created (null tolerated).
     let Some(entries) = (unsafe { array.as_ref() }).map(|a| &a.state.entries) else {
         return;
@@ -1904,7 +1698,6 @@ extern "system" fn enqueue_status(this: QueueRef, array: Array, index: u32) {
     entry.store(E_PENDING, Ordering::Release);
     add_ref_instance(array);
     let enqueued = stream_log::now();
-<<<<<<< HEAD
     let aliases = super::xmem::aliases_asked();
     // (Every copy asked before it on the streaming path of 11:55.)
     let need = if super::xmem::streaming_1155() { None } else { super::xmem::status_needs() };
@@ -1924,9 +1717,6 @@ pub(super) fn aliases_done_now() {
     }
     drop(lanes);
     scheduler.finished.notify_all();
-=======
-    queue(this, Command::Status(Status { array, index, enqueued }));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Whether a queue submits itself once half of it is enqueued
@@ -1939,14 +1729,10 @@ pub(super) fn aliases_done_now() {
 /// submit). So 2,079 requests, three or four times a load, ran on lists of
 /// page 0, or, worse, of the pages the addresses had shown before: their
 /// data went into whatever those pages belonged to by then, and the pages it
-<<<<<<< HEAD
 /// was for stayed as they were. The title's queues also disable
 /// auto-submission in their options (`DSTORAGE_QUEUE_OPTIONS`), so even with
 /// the switch on, those queues wait for the submit as on the console; only
 /// queues that leave it enabled submit themselves at half.
-=======
-/// was for stayed as they were.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn half_submits() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_DSTORAGE_HALF").is_some_and(|v| v == "1"))
@@ -1976,13 +1762,8 @@ fn queue(this: QueueRef, command: Command) {
                 commands = lane.unsubmitted.len(),
                 "dstorage: a queue full of commands that are not submitted submits itself"
             );
-<<<<<<< HEAD
             let added = lanes.submit(id, true);
             wake(scheduler, added);
-=======
-            lanes.submit(id, true);
-            scheduler.work.notify_all();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             continue;
         }
         lanes = scheduler
@@ -1994,15 +1775,9 @@ fn queue(this: QueueRef, command: Command) {
         return;
     };
     lane.unsubmitted.push(command);
-<<<<<<< HEAD
     if half_submits() && lane.auto_submit && lane.unsubmitted.len() >= (lane.capacity / 2).max(1) {
         let added = lanes.submit(id, true);
         wake(scheduler, added);
-=======
-    if half_submits() && lane.unsubmitted.len() >= (lane.capacity / 2).max(1) {
-        lanes.submit(id, true);
-        scheduler.work.notify_all();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 }
 
@@ -2010,10 +1785,7 @@ fn queue(this: QueueRef, command: Command) {
 /// the pages are mapped just before, also those under addresses without a
 /// list (memory only the CPU sees).
 extern "system" fn submit(this: QueueRef) {
-<<<<<<< HEAD
     let _doing = crate::title_pump::doing(crate::title_pump::Doing::Submit);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let _called = victory_gpu::timeline::span("the title's DirectStorage Submit");
     // SAFETY: as above.
     let id = unsafe { &*this }.state.id;
@@ -2023,13 +1795,8 @@ extern "system" fn submit(this: QueueRef) {
     let mut lanes = scheduler.lock();
     let pending = lanes.lanes.get(&id).map_or(0, |l| l.unsubmitted.len());
     tracing::debug!(commands = pending, "dstorage: submit");
-<<<<<<< HEAD
     let added = lanes.submit(id, false);
     wake(scheduler, added);
-=======
-    lanes.submit(id, false);
-    scheduler.work.notify_all();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Ends the queue whatever its reference count: what was not started never
@@ -2074,7 +1841,6 @@ fn execute(request: &Request) -> Result<(), HRESULT> {
             .map_err(|hr| fail(hr, "copying"));
     }
     let tables = if bc != 0 { Some(bcpack_tables()?) } else { None };
-<<<<<<< HEAD
     if super::xmem::streaming_1155() {
         // As at 11:55: the source and the inflated bytes in buffers made for
         // the request (`read_source_1155`).
@@ -2125,23 +1891,6 @@ fn execute(request: &Request) -> Result<(), HRESULT> {
         } else {
             unpack(source)
         }
-=======
-    let source = read_source(request).map_err(|hr| fail(hr, "reading the source"))?;
-    // The console's order: zlib first, then BCPack.
-    let source = if bc != 0 && options & ZLIB != 0 {
-        let mut packed = vec![0; request.intermediate_size as usize];
-        let n = inflate(&source, &mut packed).map_err(|hr| fail(hr, "zlib"))?;
-        packed.truncate(n);
-        Cow::Owned(packed)
-    } else {
-        source
-    };
-    into_destination(request, size, |out| match tables {
-        Some(tables) => bcpack::decode(bc, &source, out, tables)
-            .map(|()| out.len())
-            .map_err(|e| fail(INVALID_DATA, &e.to_string())),
-        None => inflate(&source, out).map_err(|hr| fail(hr, "zlib")),
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     })?;
     tracing::trace!(
         options = format_args!("{options:#x}"),
@@ -2239,21 +1988,14 @@ fn load_bcpack_tables() -> Result<Tables, String> {
     Tables::parse(&bytes).map_err(|e| e.to_string())
 }
 
-<<<<<<< HEAD
 /// A compressed request's source as at 11:55 (the streaming path with the
 /// table of streamed pages off, `xmem::streaming_1155`): borrowed from
 /// memory, or read from the file into a buffer made for it.
 fn read_source_1155(request: &Request) -> Result<std::borrow::Cow<'static, [u8]>, HRESULT> {
-=======
-/// A compressed request's source: borrowed from memory, or read from the
-/// file.
-fn read_source(request: &Request) -> Result<Cow<'static, [u8]>, HRESULT> {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let size = request.source_size as usize;
     if request.options & MEMORY_SOURCE != 0 {
         // SAFETY: the title's source holds `size` bytes until completion.
         let bytes = unsafe { std::slice::from_raw_parts(request.source.cast(), size) };
-<<<<<<< HEAD
         return Ok(std::borrow::Cow::Borrowed(bytes));
     }
     let mut bytes = vec![0; size];
@@ -2294,13 +2036,6 @@ fn scratch<R>(buffer: &'static std::thread::LocalKey<RefCell<Vec<u8>>>, len: usi
         }
         _ => f(&mut vec![0; len]),
     })
-=======
-        return Ok(Cow::Borrowed(bytes));
-    }
-    let mut bytes = vec![0; size];
-    read_into(request, &mut bytes)?;
-    Ok(Cow::Owned(bytes))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Nanoseconds workers spent reading files, for the debug summary.
@@ -2353,7 +2088,6 @@ fn read_into(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
         tries += 1;
         victory_gpu::kernel_will_write(out.as_ptr() as usize + done, out.len() - done);
     };
-<<<<<<< HEAD
     let ns = started.elapsed().as_nanos() as u64;
     READING.fetch_add(ns, Ordering::Relaxed);
     READS.fetch_add(1, Ordering::Relaxed);
@@ -2369,12 +2103,6 @@ thread_local! {
     static READ_NS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-=======
-    READING.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
-    result
-}
-
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Runs `fill` on the destination's first `len` bytes; `fill` returns how
 /// many it produced. GPU-visible destinations are host memory like the
 /// rest (GPU address = CPU address), so an address is written in place;
@@ -2386,7 +2114,6 @@ fn into_destination(
     mut fill: impl FnMut(&mut [u8]) -> Result<usize, HRESULT>,
 ) -> Result<(), HRESULT> {
     if request.options & PAGE_DESTINATION == 0 {
-<<<<<<< HEAD
         // Into the pages behind the address, if they are the table of streamed
         // pages' and mapped nowhere there (`VICTORY_SOFT_WRITE_PAGES`).
         if let Some(behind) = super::xmem::pages_behind(request.destination as usize, len) {
@@ -2400,22 +2127,14 @@ fn into_destination(
         // GPU side's guard on title buffers; open them first, and until the
         // bytes are there.
         super::xmem::before_kernel_write(request.destination as usize, len);
-=======
-        // Raw reads land through the kernel, which does not fault into the
-        // GPU side's guard on title buffers; open them first, and until the
-        // bytes are there.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let writing = victory_gpu::kernel_writing(request.destination as usize, len);
         // SAFETY: the title's destination holds `destination_size` bytes, at
         // least `len`, and nothing else writes it until completion.
         let out = unsafe { std::slice::from_raw_parts_mut(request.destination.cast::<u8>(), len) };
         let filled = fill(out).map(drop);
         drop(writing);
-<<<<<<< HEAD
         #[cfg(feature = "diagnostics")]
         victory_gpu::title_memory_landed(request.destination as usize, len);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // Again now that the bytes are there: a texture looked at in between
         // was uploaded without them (`xmem::pages_written`).
         if super::xmem::stream_notice() {
@@ -2458,10 +2177,7 @@ fn into_pages(
     len: usize,
     mut fill: impl FnMut(&mut [u8]) -> Result<usize, HRESULT>,
 ) -> Result<(), HRESULT> {
-<<<<<<< HEAD
     let _coming = super::xmem::coming_into(pages, offset, len);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     // Consecutive pages of one allocation (the usual case): written in
     // place through one view.
     if let Some(mut window) = super::xmem::page_window(pages, offset, len) {
@@ -2551,16 +2267,11 @@ fn page_list(list: *const usize, offset: usize, len: usize) -> Vec<usize> {
 }
 
 /// Slots by the 2020 order, which the argument shapes at
-<<<<<<< HEAD
 /// the title's call sites match (0x18, 0x20, 0x30 and 0x40 are called),
 /// and the GDK's gen9 header has (with the newer queue interfaces' event
 /// set and second query after them, so that a call to either logs instead
 /// of jumping past the table).
 static QUEUE_VTABLE: Methods<14> = Methods([
-=======
-/// the title's call sites match (0x18, 0x20, 0x30 and 0x40 are called).
-static QUEUE_VTABLE: Methods<12> = Methods([
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     missing::<0> as *const (),
     add_ref_instance::<Queue> as *const (),
     release::<Queue> as *const (),
@@ -2573,11 +2284,8 @@ static QUEUE_VTABLE: Methods<12> = Methods([
     missing::<9> as *const (),    // 0x48 (2020: error event)
     missing::<10> as *const (),   // 0x50 (2020: error record)
     missing::<11> as *const (),   // 0x58 (2020: queue info)
-<<<<<<< HEAD
     missing::<12> as *const (),   // 0x60 set an event
     missing::<13> as *const (),   // 0x68 queue info, newer
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 ]);
 
 pub(crate) fn module() -> HleModule {
@@ -2644,11 +2352,7 @@ mod tests {
             capacity: 0x80,
             priority: 0,
             name: c"test".as_ptr(),
-<<<<<<< HEAD
             options: AUTO_SUBMIT_DISABLED,
-=======
-            unknown: 1,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         };
         let mut queue = std::ptr::null_mut();
         assert_eq!(create(factory(), &desc, std::ptr::null(), &mut queue), S_OK);
@@ -2727,7 +2431,6 @@ mod tests {
         assert_eq!(std::mem::offset_of!(Request, source), 0x20);
         assert_eq!(std::mem::offset_of!(Request, source_size), 0x30);
         assert_eq!(std::mem::offset_of!(Request, name), 0x40);
-<<<<<<< HEAD
         assert_eq!(std::mem::offset_of!(QueueDesc, options), 0x18);
     }
 
@@ -2752,9 +2455,6 @@ mod tests {
             let lanes = scheduler().expect("scheduler").lock();
             assert_eq!(lanes.lanes[&id].auto_submit, auto, "options {options}");
         }
-=======
-        assert_eq!(std::mem::offset_of!(QueueDesc, unknown), 0x18);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     fn compress_zlib(plain: &[u8]) -> Vec<u8> {
@@ -2899,11 +2599,7 @@ mod tests {
             capacity: 4,
             priority: 1,
             name: c"small".as_ptr(),
-<<<<<<< HEAD
             options: AUTO_SUBMIT_DISABLED,
-=======
-            unknown: 1,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         };
         let mut queue = std::ptr::null_mut();
         assert_eq!(create(factory(), &desc, std::ptr::null(), &mut queue), S_OK);
@@ -3078,7 +2774,6 @@ mod tests {
             lane_now: [0; 3],
             done: Default::default(),
             refused: 0,
-<<<<<<< HEAD
             queued_idle_us: 0,
             starved_us: 0,
             ticked: None,
@@ -3087,10 +2782,6 @@ mod tests {
             since: None,
             oldest: false,
             longest: None,
-=======
-            bcpack: Default::default(),
-            since: None,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
     }
 
@@ -3113,13 +2804,9 @@ mod tests {
                 read(&mut l, id, 0, 4096);
             }
         }
-<<<<<<< HEAD
         (0..3).for_each(|id| {
             l.submit(id, false);
         });
-=======
-        (0..3).for_each(|id| l.submit(id, false));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut started = [0u32; 3];
         for _ in 0..330 {
             let job = l.start().unwrap();
@@ -3132,7 +2819,6 @@ mod tests {
         assert!(started[1].abs_diff(started[2]) <= 1, "{started:?}");
     }
 
-<<<<<<< HEAD
     /// With the oldest batch first, the round robin between priorities
     /// stays; within one, the queue submitted first goes first.
     #[test]
@@ -3274,8 +2960,6 @@ mod tests {
         });
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     #[test]
     fn staging_bounds_compressed_bytes_in_flight() {
         let mut l = lanes(100);
@@ -3305,11 +2989,7 @@ mod tests {
         let array = status_array(2).cast::<Instance<StatusArray>>();
         let status = |index| {
             add_ref_instance(array);
-<<<<<<< HEAD
             Command::Status(Status { array, index, enqueued: 0, aliases: 0, need: None, enqueued_us: counts::now_us(), held_us: 0 })
-=======
-            Command::Status(Status { array, index, enqueued: 0 })
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         };
         read(&mut l, 0, 0, 16);
         read(&mut l, 0, 0, 16);
@@ -3578,7 +3258,6 @@ mod tests {
         assert_eq!(inflate(&packed, &mut out), Ok(plain.len()));
         assert_eq!(out, plain);
     }
-<<<<<<< HEAD
 
     /// The source buffer a thread keeps comes back for the next request,
     /// at any size up to what it keeps; past that, or while in use, a fresh
@@ -3665,6 +3344,4 @@ mod tests {
             best[2]
         );
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

@@ -1180,10 +1180,7 @@ fn list_table(t: &mut [usize; hook::SLOTS]) {
         t,
         ID3D12GraphicsCommandList6_Vtbl.DispatchMesh = dispatch_mesh
     );
-<<<<<<< HEAD
     set!(t, ID3D12GraphicsCommandList7_Vtbl.Barrier = enhanced_barrier);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let _ = list_rest(t);
 }
 
@@ -1212,10 +1209,6 @@ fn list_rest(t: &mut [usize; hook::SLOTS]) -> &'static [(usize, &'static str)] {
         ID3D12GraphicsCommandList4_Vtbl.DispatchRays,
         ID3D12GraphicsCommandList5_Vtbl.RSSetShadingRate,
         ID3D12GraphicsCommandList5_Vtbl.RSSetShadingRateImage,
-<<<<<<< HEAD
-=======
-        ID3D12GraphicsCommandList7_Vtbl.Barrier,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         ID3D12GraphicsCommandList8_Vtbl.OMSetFrontAndBackStencilRef,
         ID3D12GraphicsCommandList9_Vtbl.RSSetDepthBias,
         ID3D12GraphicsCommandList9_Vtbl.IASetIndexBufferStripCutValue,
@@ -2324,7 +2317,6 @@ unsafe extern "system" fn barrier(this: Ptr, n: u32, all: *const D3D12_RESOURCE_
     }
 }
 
-<<<<<<< HEAD
 /// An enhanced `Barrier` call: the host layer makes global ones (a wait for
 /// all work, and the precise barriers of `VICTORY_PRECISE_BARRIERS`).
 unsafe extern "system" fn enhanced_barrier(this: Ptr, n: u32, groups: *const D3D12_BARRIER_GROUP) {
@@ -2388,8 +2380,6 @@ unsafe extern "system" fn enhanced_barrier(this: Ptr, n: u32, groups: *const D3D
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 unsafe extern "system" fn set_heaps(this: Ptr, n: u32, all: *const Ptr) {
     // SAFETY: as above.
     unsafe {

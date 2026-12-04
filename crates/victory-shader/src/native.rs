@@ -58,7 +58,6 @@
 //!             u16 maximum primitives, u8 user SGPRs, u8 output topology
 //!             (2 triangles); code follows at E+0x45c
 //! record +0x4c u32 LDS bytes (`lds_byte_size`; mesh programs read it here)
-<<<<<<< HEAD
 //! GS  E+0x150 outputs as VS (32 of 6 B), E+0x210 count; E+0x27c u32
 //!             dwords of one primitive's output (maximum vertices times
 //!             vertex dwords), E+0x284 u32 maximum vertices, E+0x28c u32
@@ -79,13 +78,6 @@
 //! GS emit and cut. See [`NativeProgram::patched_code`] and `io`.
 //!
 //! Kind 0x0c holds the same `FSSM` blob unpacked.
-=======
-//! ```
-//!
-//! Rows are registers of the container's signature parts (`ISG1`, `OSG1`).
-//! Merged stages keep their stage data in another layout (not read).
-//!
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 //! Other kinds seen: 0x07 program header + bitcode (or a stub when stripped),
 //! 0x0a `xbop` (compiler options), 0x0e a table not decoded yet, 0x10 and
 //! 0x12 16-byte blobs (0x10 is the shader hash).
@@ -97,12 +89,9 @@ use crate::dxbc::{u32_at, u64_at};
 const XDAT_OFFSET: usize = 0x18;
 const MAX_XDAT_ENTRIES: usize = 64;
 const KIND_NATIVE: u32 = 0x0d;
-<<<<<<< HEAD
 /// The same `FSSM` blob stored as is, without the `XBCH` wrapper (the
 /// executable's own debug-text shaders carry it so).
 const KIND_NATIVE_RAW: u32 = 0x0c;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 const XBCH_VERSION: u32 = 3;
 const XBCH_HEADER: usize = 0x18;
 const FSSM_VERSION: u32 = 0x101;
@@ -149,12 +138,9 @@ const CS_THREADS: usize = 0x28;
 const RECORD_LDS: usize = 0x4c;
 const MS_CLIP_CNTL: usize = 0x194;
 const MS_INFO: usize = 0x448;
-<<<<<<< HEAD
 const GS_PRIMITIVE_DWORDS: usize = 0x27c;
 const GS_MAX_VERTICES: usize = 0x284;
 const GS_VERTEX_DWORDS: usize = 0x28c;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 const FSPX_VERSION: u32 = 1;
 const FSPX_HEADER: usize = 0x10;
 const FSPX_PACKET: u32 = 0;
@@ -215,7 +201,6 @@ impl NativeProgram {
     /// The code with each render target's export patched for its full
     /// 32-bit format, so exports carry the shader's values unconverted (as
     /// the console does at pipeline creation for that format).
-<<<<<<< HEAD
     ///
     /// A geometry program ([`HwStage::Gs`]) is patched for running one
     /// primitive per host invocation ([`gs_patches`]).
@@ -228,10 +213,6 @@ impl NativeProgram {
                 }
             }
         }
-=======
-    pub fn patched_code(&self) -> Vec<u8> {
-        let mut code = self.code.clone();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if let StageIo::Ps { patches, .. } = &self.io {
             for p in patches {
                 let at = p.offset as usize * 4;
@@ -244,7 +225,6 @@ impl NativeProgram {
     }
 }
 
-<<<<<<< HEAD
 /// `s_mov_b32 s<d>, 0`, `s_mov_b64 s[d:d+1], 0` and the like (SOP1).
 fn sop1(op: u32, dst: u8, src: u8) -> u32 {
     0xBE80_0000 | u32::from(dst) << 16 | op << 8 | u32::from(src)
@@ -387,8 +367,6 @@ pub fn gs_patches(code: &[u8], wave64: bool) -> Vec<(usize, Vec<u32>)> {
     out
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// What a semantic is, as the stage data names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Usage {
@@ -475,7 +453,6 @@ pub enum StageIo {
     },
     Cs(ComputeIo),
     Ms(MeshIo),
-<<<<<<< HEAD
     Gs(GsIo),
 }
 
@@ -490,8 +467,6 @@ pub struct GsIo {
     /// Dwords of one invocation's output: `max_vertices * vertex_dwords`
     /// in every program seen.
     pub primitive_dwords: u32,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// A mesh program's outputs and limits. It runs as one hardware NGG stage:
@@ -633,7 +608,6 @@ pub struct UsedResource {
     pub slot: u8,
 }
 
-<<<<<<< HEAD
 /// What a program's record says besides what [`NativeProgram`] keeps: the
 /// float settings the program starts with and the descriptor loads the
 /// compiler noted. Read from the console compiler's own record (compared
@@ -770,8 +744,6 @@ fn fssm_blobs(part: &[u8]) -> Result<Vec<std::borrow::Cow<'_, [u8]>>, ShaderErro
     Ok(out)
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The native programs in a `DXIL` part's data, or in an `ACCC` part's
 /// ([`fspx_program`]); empty for the PC layout.
 pub fn native_programs(part: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
@@ -788,26 +760,18 @@ pub fn native_programs(part: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
     let mut out = Vec::new();
     for i in 0..count {
         let at = XDAT_OFFSET + 12 + 12 * i;
-<<<<<<< HEAD
         let kind = u32_at(part, at)?;
         if kind != KIND_NATIVE && kind != KIND_NATIVE_RAW {
-=======
-        if u32_at(part, at)? != KIND_NATIVE {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             continue;
         }
         let offset = u32_at(part, at + 4)?.into();
         let size = u32_at(part, at + 8)?.into();
         let blob = bytes(part, offset, size).ok_or(Malformed("XDAT entry out of bounds"))?;
-<<<<<<< HEAD
         if kind == KIND_NATIVE_RAW {
             out.extend(programs(blob)?);
         } else {
             out.extend(programs(&unpack(blob)?)?);
         }
-=======
-        out.extend(programs(&unpack(blob)?)?);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
     Ok(out)
 }
@@ -1090,12 +1054,9 @@ fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
                 ],
             }),
             HwStage::Ms => ms_io(stage_data, u32_at(record, RECORD_LDS)?)?,
-<<<<<<< HEAD
             // (Stage data too short to hold it leaves the program without:
             // it then does not translate, as before the layout was read.)
             HwStage::Gs => gs_io(stage_data).map_or(StageIo::None, StageIo::Gs),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             _ => StageIo::None,
         };
         out.push(NativeProgram {
@@ -1217,7 +1178,6 @@ fn ms_io(data: &[u8], lds_bytes: u32) -> Result<StageIo, ShaderError> {
     }))
 }
 
-<<<<<<< HEAD
 fn gs_io(data: &[u8]) -> Result<GsIo, ShaderError> {
     Ok(GsIo {
         max_vertices: u32_at(data, GS_MAX_VERTICES)?,
@@ -1226,8 +1186,6 @@ fn gs_io(data: &[u8]) -> Result<GsIo, ShaderError> {
     })
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// For entries already sized by `as_chunks`.
 fn le32(entry: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(entry[at..at + 4].try_into().unwrap())
@@ -1370,7 +1328,6 @@ mod tests {
     }
 
     #[test]
-<<<<<<< HEAD
     fn finds_programs_stored_without_xbch() {
         let blob = fssm(&[(HwStage::Vs, &VS_CODE), (HwStage::Ps, &PS_CODE)]);
         let raw = native_programs(&part(&[(0x12, &[0; 16]), (KIND_NATIVE_RAW, &blob)])).unwrap();
@@ -1382,8 +1339,6 @@ mod tests {
     }
 
     #[test]
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn reads_root_tables() {
         let mut blob = fssm(&[(HwStage::Ps, &PS_CODE)]);
         let record = FSSM_HEADER + u64_at(&blob, FSSM_HEADER + slot(HwStage::Ps)).unwrap() as usize;
@@ -1536,7 +1491,6 @@ mod tests {
         assert!(matches!(p.io, StageIo::Ms(_)));
     }
 
-<<<<<<< HEAD
     /// The float mode, the clamp and IEEE bits and the descriptor-load notes
     /// at the places the console compiler's listings put them.
     #[test]
@@ -1579,8 +1533,6 @@ mod tests {
         assert_eq!(native_programs(&part(&[(KIND_NATIVE, &xbch(&blob))])).unwrap().len(), 1);
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     #[test]
     fn compute_dispatch_settings() {
         // 5 user SGPRs, group id x and y, thread ids in v0-v1, 1 KiB LDS.
@@ -1691,7 +1643,6 @@ mod tests {
         *bad_adler.last_mut().unwrap() ^= 1;
         assert!(unpack(&bad_adler).is_err());
     }
-<<<<<<< HEAD
 
     /// A geometry program's stage data gives its output layout; stage data
     /// too short for it leaves the program without (it does not translate).
@@ -1788,6 +1739,4 @@ mod tests {
         };
         assert_eq!(vs.patched_code(), code);
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

@@ -13,7 +13,6 @@
 
 mod host;
 mod image_watch;
-<<<<<<< HEAD
 #[cfg(windows)]
 mod title_pump;
 #[cfg(windows)]
@@ -61,17 +60,12 @@ pub extern "system" fn title_queue_hook(phase: i32, closure: usize) {
     #[cfg(not(target_arch = "x86_64"))]
     let _ = (phase, closure);
 }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use victory_gpu::frame_phase;
 pub use victory_gpu::frames_begun;
 
-<<<<<<< HEAD
 pub mod bink;
 pub mod bvh_probe;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub mod modules;
 mod registry;
 pub mod runtime;
@@ -79,29 +73,17 @@ pub mod runtime;
 pub use host::HostPolicy;
 pub use registry::{HleExport, HleModule, registry};
 pub use victory_gpu::console;
-<<<<<<< HEAD
-=======
-/// DLSS and frame generation (`VICTORY_DLSS`, `VICTORY_FRAMEGEN`).
-#[cfg(windows)]
-pub use victory_gpu::streamline;
-pub use victory_gpu::save_share;
-#[cfg(windows)]
-pub use victory_gpu::reserve_upload_space;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(all(windows, feature = "diagnostics"))]
 pub use victory_gpu::replay;
 
 #[cfg(windows)]
 pub use victory_gpu::pipeline::known as known_pipelines;
-<<<<<<< HEAD
 /// Renderer port #2's switch and marks, for the launcher.
 #[cfg(windows)]
 pub use victory_gpu::port_descriptors;
 /// Surgical recompilation memory classification & periodic telemetry bridge.
 #[cfg(windows)]
 pub use victory_gpu::recomp_mem;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 use victory_loader::{ImportResolver, Provenance, Resolution};
 use victory_pe::ImportSymbol;

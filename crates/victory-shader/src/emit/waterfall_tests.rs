@@ -84,10 +84,6 @@ fn build(words: &[u32], buffers: bool) -> HostShader {
         root_srvs: lowered.root_srvs,
         root_uavs: lowered.root_uavs,
         root_indexed_views: Vec::new(),
-<<<<<<< HEAD
-=======
-        half_views: lowered.half_views,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     };
     if let Ok(mut v) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
         v.validate(&mut shader.dxil.clone())
@@ -136,23 +132,16 @@ pub(super) fn run(shader: &HostShader, views: &[View]) -> Vec<(&'static str, Vec
             assert_eq!(u.root, RootType::Table, "{u:?}");
             ud[u.index as usize] = 0;
         }
-<<<<<<< HEAD
         let mut roots = vec![(0, Root::Constants(ud))];
         if let Some(table) = slot_table(shader, views) {
             roots.push(table);
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let words = host
             .dispatch(
                 &root,
                 &pso,
                 &Dispatch {
-<<<<<<< HEAD
                     roots,
-=======
-                    roots: vec![(0, Root::Constants(ud))],
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     views,
                     samplers: &samplers,
                     groups: [1, 1, 1],
@@ -164,7 +153,6 @@ pub(super) fn run(shader: &HostShader, views: &[View]) -> Vec<(&'static str, Vec
     out
 }
 
-<<<<<<< HEAD
 /// The host's table by heap slot (`shader::SLOT_STRIDES`) as the host fills
 /// it for `views` at heap indices 0.. (strides and sizes of buffer views),
 /// with its root parameter index, if `shader` reads it. The harness's root
@@ -204,8 +192,6 @@ fn slot_table(shader: &HostShader, views: &[View]) -> Option<(u32, Root)> {
     Some((1 + at as u32, Root::View { srv: true, data }))
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The red channel each lane sampled from two 1x1 textures, red 1.0 at
 /// heap index 0 and 2.0 at 1.
 fn sampled(shader: &HostShader) -> Vec<(&'static str, Vec<f32>)> {
@@ -443,10 +429,6 @@ fn immediate_sampler_chosen_by_control_flow() {
             root_srvs: lowered.root_srvs,
             root_uavs: lowered.root_uavs,
             root_indexed_views: Vec::new(),
-<<<<<<< HEAD
-=======
-            half_views: lowered.half_views,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         };
         if let Ok(mut v) =
             validator::Validator::load(validator::Validator::default_path().as_deref())

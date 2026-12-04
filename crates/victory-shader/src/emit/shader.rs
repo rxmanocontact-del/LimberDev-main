@@ -24,14 +24,6 @@ pub const ROOT_CBV_SPACE: u32 = 1;
 /// root SRV also tells the host that the buffer views of the whole heap
 /// must be ready when it runs, not only those its tables name.
 pub const SLOT_STRIDES: u8 = 255;
-<<<<<<< HEAD
-=======
-/// The same table of strides and format kinds as [`SLOT_STRIDES`], bound for
-/// shaders that only inspect views from descriptor tables (`RootType::Table`).
-/// Kept distinct from [`SLOT_STRIDES`] so the host binds the table without
-/// running the full bindless heap buffer sweep.
-pub const SLOT_TABLE_STRIDES: u8 = 252;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The bits of a [`SLOT_STRIDES`] dword that hold the stride.
 pub const VIEW_STRIDE_BITS: u32 = (1 << 30) - 1;
 /// In a [`SLOT_STRIDES`] dword: a typed buffer view of an integer format
@@ -40,7 +32,6 @@ pub const VIEW_STRIDE_BITS: u32 = (1 << 30) - 1;
 pub const VIEW_INTEGER: u32 = 1 << 31;
 /// With [`VIEW_INTEGER`]: a signed (`SINT`) format.
 pub const VIEW_SIGNED: u32 = 1 << 30;
-<<<<<<< HEAD
 /// Dwords of the [`SLOT_STRIDES`] buffer's strides: heap indices are
 /// clamped to it.
 pub const SLOT_STRIDES_COUNT: u32 = 1 << 21;
@@ -89,10 +80,6 @@ pub fn early_depth() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_EARLY_DEPTH").is_none_or(|v| v != "0"))
 }
-=======
-/// Dwords of the [`SLOT_STRIDES`] buffer: heap indices are clamped to it.
-pub const SLOT_STRIDES_COUNT: u32 = 1 << 21;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 /// Title memory by address (`resource::MEMORY`): console code reads and
 /// writes through raw 40-bit addresses it takes from root constants,
@@ -153,7 +140,6 @@ pub const USER_ROOT_ADDRESS: u32 = 0x104;
 /// the group's width. Asked for by the structure builder's programs
 /// ([`crate::spill::is_spilled`]).
 pub const USER_DISPATCH_THREADS_X: u32 = 0x106;
-<<<<<<< HEAD
 /// `RootType::Other` code of a user-data dword of a mesh program that runs
 /// each console group as several host groups (its outputs pass the host's
 /// 32 KiB at the console's 128 vertices): the host dispatches the
@@ -174,17 +160,6 @@ pub(crate) mod flags {
     pub const TYPED_UAV_LOADS: u64 = 1 << 13;
     /// Native 16-bit floating-point/integer operations (SM 6.2+, `SFI0` bit 18).
     pub const NATIVE_LOW_PRECISION: u64 = 1 << 23;
-=======
-
-/// `ShaderFlags` bits (metadata) and their `SFI0` feature bits.
-pub(crate) mod flags {
-    /// ForceEarlyDepthStencil: HLSL's `[earlydepthstencil]` (no `SFI0` bit).
-    pub const EARLY_DEPTH_STENCIL: u64 = 1 << 3;
-    pub const RAW_BUFFERS: u64 = 1 << 4;
-    pub const DOUBLES: u64 = 1 << 2;
-    pub const STENCIL_REF: u64 = 1 << 11;
-    pub const TYPED_UAV_LOADS: u64 = 1 << 13;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Unordered views in a vertex, geometry or mesh program.
     pub const UAVS_EVERY_STAGE: u64 = 1 << 16;
     pub const ROVS: u64 = 1 << 18;
@@ -268,7 +243,6 @@ pub fn set_raw_views(first: u32) {
     RAW_VIEWS.store(first, std::sync::atomic::Ordering::Relaxed);
 }
 
-<<<<<<< HEAD
 #[cfg(test)]
 thread_local! {
     /// For a test's thread alone: [`constants_raw`].
@@ -290,8 +264,6 @@ pub fn constants_raw() -> bool {
     *ON.get_or_init(|| std::env::var("VICTORY_PORT_CBV").is_ok_and(|v| v.trim() == "1"))
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// See [`RAW_VIEWS`]: where shaders translated now read the buffers they pick (0: in place).
 pub fn raw_views() -> u32 {
     #[cfg(test)]
@@ -328,29 +300,20 @@ pub(crate) struct Shader {
     pub flags: u64,
     /// Heap handles made with a non-uniform index.
     pub nonuniform_handles: u32,
-<<<<<<< HEAD
     /// Legacy products (`v_mul_legacy_f32`...) that test a factor on zero.
     pub zero_tests: u32,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// A compute shader with this thread-group size.
     pub threads: Option<[u32; 3]>,
     /// The wave size a compute shader requires (`WaveSize`).
     pub wave_size: Option<u32>,
     /// Thread-group shared memory, in dwords.
     pub lds_dwords: u32,
-<<<<<<< HEAD
-=======
-    /// Of those, the program's own (the first ones; ours follow).
-    pub title_lds_dwords: u32,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     lds: Option<V>,
     main: V,
     pub entry: usize,
 }
 
 impl Shader {
-<<<<<<< HEAD
     /// Returns the native SM 6.2 `half` type and sets `MIN_PRECISION | NATIVE_LOW_PRECISION`.
     pub fn f16_ty(&mut self) -> Ty {
         self.flags |= flags::MIN_PRECISION | flags::NATIVE_LOW_PRECISION;
@@ -362,8 +325,6 @@ impl Shader {
         self.m.int(16)
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     pub fn new(pixel: bool) -> Self {
         let mut m = Module::default();
         let void = m.void();
@@ -408,17 +369,10 @@ impl Shader {
             root_uavs: Vec::new(),
             flags: 0,
             nonuniform_handles: 0,
-<<<<<<< HEAD
             zero_tests: 0,
             threads: None,
             wave_size: None,
             lds_dwords: 0,
-=======
-            threads: None,
-            wave_size: None,
-            lds_dwords: 0,
-            title_lds_dwords: 0,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             lds: None,
             main,
             entry,
@@ -691,10 +645,7 @@ impl Shader {
         // validator compares the flags with what the code uses).
         let passes = super::shader_opt() & super::bitcode::opt::MODULE;
         if passes != 0 {
-<<<<<<< HEAD
             self.m.fast_math = super::fast_math();
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             self.m.optimise(passes);
             let used = self.m.usage();
             for (flag, used) in [
@@ -705,10 +656,7 @@ impl Shader {
                 (flags::RESOURCE_HEAP, used.heap_views),
                 (flags::SAMPLER_HEAP, used.heap_samplers),
                 (flags::ATOMIC_TYPED64 | flags::ATOMIC_HEAP64, used.atomic64),
-<<<<<<< HEAD
                 (flags::MIN_PRECISION | flags::NATIVE_LOW_PRECISION, used.low_precision),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             ] {
                 if !used {
                     self.flags &= !flag;
@@ -934,14 +882,11 @@ impl Shader {
             self.m.named_md("dx.viewIdState", vec![view_node]);
         }
 
-<<<<<<< HEAD
         if self.pixel {
             container::same_mode_per_row(&mut self.inputs, true);
         } else {
             container::same_mode_per_row(&mut self.outputs, false);
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let sigs = if graphics {
             let ins = self.signature_md(self.inputs.clone());
             let outs = self.signature_md(self.outputs.clone());
@@ -1029,10 +974,7 @@ impl Shader {
         self.m.named_md("dx.shaderModel", vec![sm]);
         self.m.named_md("dx.entryPoints", vec![entry]);
 
-<<<<<<< HEAD
         self.m.f32_denorm = super::f32_denorm();
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let bitcode = self.m.write();
         super::bitcode::census::note(&self.m, &bitcode);
         let mut dxil = Vec::with_capacity(24 + bitcode.len());
@@ -1069,12 +1011,9 @@ impl Shader {
         if self.flags & flags::BARYCENTRICS != 0 {
             features |= 0x2_0000;
         }
-<<<<<<< HEAD
         if self.flags & flags::NATIVE_LOW_PRECISION != 0 {
             features |= 0x4_0000;
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if self.flags & flags::RESOURCE_HEAP != 0 {
             features |= 0x200_0000;
         }

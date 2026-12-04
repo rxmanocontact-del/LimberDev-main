@@ -236,16 +236,10 @@ void main() {
 }
 "#;
 
-<<<<<<< HEAD
 /// The argument clamp's parameters, with a simple bound. The same argument
 /// buffer is written again while still bound to the clamp.
 const CLAMP: &str = r#"
 #define RS "RootConstants(num32BitConstants=6, b0), SRV(t0, flags=DATA_VOLATILE), SRV(t1, flags=DATA_VOLATILE), UAV(u0), UAV(u1)"
-=======
-/// The argument clamp's parameters, with a simple bound.
-const CLAMP: &str = r#"
-#define RS "RootConstants(num32BitConstants=6, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1)"
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 cbuffer C : register(b0) { uint kind; uint stride; uint records; uint args_offset; uint has_count; uint count_offset; };
 ByteAddressBuffer from : register(t0);
 ByteAddressBuffer count : register(t1);
@@ -741,7 +735,6 @@ impl Scene {
             let (one, other) = (placed(), placed());
             let uav = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
             let card = |size| committed(device, In::Card, &buffer_desc(size, uav), COMMON).0;
-<<<<<<< HEAD
             let (arguments, scratch, budget) = (card(4096), card(4096), card(256));
             // Made not resident, and then resident, as the host layer makes
             // its memory (`VICTORY_WAIT_RESIDENT`): a replay that made it as
@@ -767,9 +760,6 @@ impl Scene {
                 device.MakeResident(&[Some(made.cast::<ID3D12Pageable>().unwrap())]).unwrap();
                 made
             };
-=======
-            let (sum, arguments, scratch, budget) = (card(1024), card(4096), card(4096), card(256));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let shared = committed(device, In::Shared, &buffer_desc(70_000, uav), COMMON);
             let constants = committed(
                 device,
@@ -1425,7 +1415,6 @@ impl Scene {
             let table = self.views.GetGPUDescriptorHandleForHeapStart().ptr + 7 * self.step as u64;
             l.SetComputeRootDescriptorTable(1, D3D12_GPU_DESCRIPTOR_HANDLE { ptr: table });
             l.SetComputeRootUnorderedAccessView(2, self.sum.GetGPUVirtualAddress());
-<<<<<<< HEAD
             for i in 0..3 {
                 l.Dispatch(2, 2, 1);
                 // The second wait is an enhanced global barrier, as the host
@@ -1452,14 +1441,6 @@ impl Scene {
                 moved(&self.sum, UAV, FROM),
                 moved(&self.shared.0, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, TO),
             ]);
-=======
-            for _ in 0..3 {
-                l.Dispatch(2, 2, 1);
-                l.ResourceBarrier(&[uav_barrier()]);
-            }
-            // The card writes memory the CPU sees.
-            l.ResourceBarrier(&[moved(&self.sum, UAV, FROM)]);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             l.CopyBufferRegion(&self.shared.0, 30_000, &self.sum, 0, 1024);
             l.ResourceBarrier(&[moved(&self.target, TARGET, FROM)]);
             l.Close().unwrap();
@@ -1607,7 +1588,6 @@ fn table_of(device: &ID3D12Device) -> usize {
 fn check(player: &mut Player, options: &Options, expected: &Outcome, what: &str) -> play::Report {
     let report = player.run(options).unwrap();
     println!("{}", report.text(what));
-<<<<<<< HEAD
     // Combining original submissions removes implicit resource state decay.
     // Track that separate experiment's existing barrier mismatch separately.
     let errors: Vec<_> = report.notes.iter().filter(|note| {
@@ -1615,8 +1595,6 @@ fn check(player: &mut Player, options: &Options, expected: &Outcome, what: &str)
             && !(options.one_submit && note.contains("errors 527, first:"))
     }).collect();
     assert!(errors.is_empty(), "{what}: D3D12 validation errors: {errors:?}");
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     assert_eq!(report.frame_ms.len(), options.loops as usize);
     assert!(report.median_ms() > 0.0);
     let (db, same) = report.picture.unwrap();
@@ -1765,7 +1743,6 @@ fn a_frame_is_recorded_and_replayed() {
     drop(scene);
     record::unhook(&device);
     assert_eq!(table_of(&device), own, "the device is as it was");
-<<<<<<< HEAD
     if debug {
         let q = device.cast::<ID3D12InfoQueue>().unwrap();
         let mut errors = Vec::new();
@@ -1795,8 +1772,6 @@ fn a_frame_is_recorded_and_replayed() {
         }
         assert!(errors.is_empty(), "source frame D3D12 validation errors: {errors:?}");
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     for name in [
         "frame.bin",
         "contents.bin",
@@ -1876,14 +1851,11 @@ fn a_frame_is_recorded_and_replayed() {
         ..plain.clone()
     };
     check(&mut player, &one, &expected, "one submission");
-<<<<<<< HEAD
     let quiet = Options {
         join_quiet: true,
         ..plain.clone()
     };
     check(&mut player, &quiet, &expected, "submissions with nothing of the CPU between them joined");
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let hash = Options {
         skip_hash_passes: true,
         ..plain.clone()
@@ -1946,31 +1918,4 @@ fn a_frame_is_recorded_and_replayed() {
     assert_eq!(both.len(), 2);
     assert!(both.iter().all(|(_, r)| r.picture.unwrap().1));
     assert!(folder.join("replay.png").exists() && folder.join("replay-unchanged.png").exists());
-<<<<<<< HEAD
-=======
-    if debug {
-        let q = device.cast::<ID3D12InfoQueue>().unwrap();
-        // SAFETY: plain queries; messages read into buffers of their size.
-        unsafe {
-            for i in 0..q.GetNumStoredMessages() {
-                let mut size = 0;
-                let _ = q.GetMessage(i, None, &mut size);
-                let mut buffer = vec![0u64; size.div_ceil(8)];
-                let m = buffer.as_mut_ptr().cast::<D3D12_MESSAGE>();
-                if q.GetMessage(i, Some(m), &mut size).is_ok()
-                    && (*m).Severity.0 <= D3D12_MESSAGE_SEVERITY_WARNING.0
-                {
-                    let text =
-                        std::slice::from_raw_parts((*m).pDescription, (*m).DescriptionByteLength);
-                    println!(
-                        "D3D12 {} {}: {}",
-                        (*m).Severity.0,
-                        (*m).ID.0,
-                        String::from_utf8_lossy(text)
-                    );
-                }
-            }
-        }
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

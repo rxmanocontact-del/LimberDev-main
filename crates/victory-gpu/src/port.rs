@@ -267,7 +267,6 @@ fn touches(at: usize, len: usize) -> bool {
     hi != 0 && (at as u64) < hi && (at as u64).saturating_add(len as u64) > BOUNDS[0].load(Ordering::Relaxed)
 }
 
-<<<<<<< HEAD
 /// Whether all of `[at, at + len)` is ported memory.
 pub(crate) fn holds(at: u64, len: u64) -> bool {
     let Some(end) = at.checked_add(len).filter(|_| touches(at as usize, len as usize)) else {
@@ -276,8 +275,6 @@ pub(crate) fn holds(at: u64, len: u64) -> bool {
     REGIONS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|r| r.start <= at && end <= r.end)
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// A fill of upload memory read `len` bytes at `src` on the CPU.
 pub(crate) fn filled(src: usize, len: usize) {
     if touches(src, len) {
@@ -337,11 +334,7 @@ mod tests {
         let low = |at: u64, len: u64| at.checked_add(len).is_some_and(|end| end <= LOW && len > 0);
         assert!(low(0x34e1_0000, 0xae0_0000));
         assert!(!low(0xffff_0000, 0x2_0000));
-<<<<<<< HEAD
         assert!(!low(0xe_1c80_0000, 0x1000));
-=======
-        assert!(!low(0x000e_1c80_0000, 0x1000));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         assert!(!low(u64::MAX, 2));
     }
 
@@ -352,10 +345,7 @@ mod tests {
     /// buffer in the stretch is placed in the same region.
     #[test]
     fn warp_a_stretch_of_a_reserved_section_is_used_in_place_through_a_view_of_ours() {
-<<<<<<< HEAD
         let _one = crate::watch::one_test_at_a_time();
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let _turn = crate::indirect::tests::warp_turn();
         let Some(device) = crate::inplace::tests::warp() else { return };
         if windows::core::Interface::cast::<ID3D12Device13>(&device).is_err() {

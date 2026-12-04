@@ -23,18 +23,6 @@ pub(super) struct Worker {
 // at a time (`&mut self`).
 unsafe impl Send for Worker {}
 
-<<<<<<< HEAD
-=======
-impl Drop for Worker {
-    fn drop(&mut self) {
-        // SAFETY: our event.
-        unsafe {
-            let _ = windows::Win32::Foundation::CloseHandle(self.event);
-        }
-    }
-}
-
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 impl Worker {
     pub(super) fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue) -> Result<Worker> {
         // SAFETY: plain object creation.
@@ -446,7 +434,6 @@ pub(super) fn adapter(device: &ID3D12Device) -> (String, u32, u32) {
     }
 }
 
-<<<<<<< HEAD
 /// What the system's device-removed data says of a lost card: the faulting
 /// address and the allocations there (by the names given with `SetName`),
 /// and each list that did not finish: how far it got and the operations
@@ -562,8 +549,6 @@ fn op_name(op: D3D12_AUTO_BREADCRUMB_OP) -> String {
     name.to_owned()
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(test)]
 mod tests {
     use super::*;

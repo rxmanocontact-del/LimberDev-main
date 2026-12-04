@@ -73,10 +73,6 @@ fn build(words: &[u32], srv: (u8, u32)) -> Result<HostShader, ShaderError> {
         root_srvs: lowered.root_srvs,
         root_uavs: lowered.root_uavs,
         root_indexed_views: Vec::new(),
-<<<<<<< HEAD
-=======
-        half_views: lowered.half_views,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     };
     if let Ok(mut v) = validator::Validator::load(validator::Validator::default_path().as_deref()) {
         v.validate(&mut shader.dxil.clone())
@@ -214,7 +210,6 @@ fn the_record_count_of_a_structured_buffer_read_by_index() {
     ];
     let words = [TABLE, COUNT, &load, STORE].concat();
     let shader = build(&words, (4, 16)).expect("translates");
-<<<<<<< HEAD
     // The bytes from the host's table by heap slot, not `getDimensions`
     // (AMD's compiler crashed on the query followed by the read).
     assert_eq!(
@@ -223,8 +218,6 @@ fn the_record_count_of_a_structured_buffer_read_by_index() {
         "{:?}",
         shader.root_srvs
     );
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let (mut data, texel) = ([0u32; 12], [[0.0; 4]; 1]);
     data[0] = 77;
     let views = [

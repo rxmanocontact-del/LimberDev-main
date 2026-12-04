@@ -9,11 +9,8 @@
 
 use std::ffi::{CStr, c_char, c_void};
 
-<<<<<<< HEAD
 use windows_sys::Win32::System::SystemInformation::GROUP_AFFINITY;
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use crate::{HleModule, HostPolicy, hle_export, registry, runtime};
 
 /// `GetModuleHandleW(NULL)` must return the title's image, not our exe;
@@ -439,7 +436,6 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> 
     unsafe { windows_sys::Win32::System::Threading::SetThreadPriority(thread, priority) }
 }
 
-<<<<<<< HEAD
 /// The title names the console's processors a thread runs on: noted, and the
 /// thread runs on any of the PC's (`victory_gpu`, `VICTORY_TITLE_FREE`).
 pub extern "system" fn SetThreadGroupAffinity(
@@ -476,8 +472,6 @@ pub extern "system" fn GetThreadGroupAffinity(thread: *mut c_void, affinity: *mu
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub(crate) fn module() -> HleModule {
     HleModule {
         name: "kernel",
@@ -486,10 +480,7 @@ pub(crate) fn module() -> HleModule {
             "kernelbase.dll",
             "api-ms-win-core-libraryloader-*",
             "api-ms-win-core-processthreads-*",
-<<<<<<< HEAD
             "api-ms-win-core-processtopology-*",
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             "api-ms-win-core-debug-*",
             "api-ms-win-core-errorhandling-*",
             "api-ms-win-crt-runtime-*",
@@ -517,11 +508,8 @@ pub(crate) fn module() -> HleModule {
             hle_export!(TerminateProcess),
             hle_export!(SetUnhandledExceptionFilter),
             hle_export!(SetThreadPriority),
-<<<<<<< HEAD
             hle_export!(SetThreadGroupAffinity),
             hle_export!(GetThreadGroupAffinity),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         ],
     }
 }

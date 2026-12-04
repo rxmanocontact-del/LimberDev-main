@@ -327,7 +327,6 @@ struct Capture {
 impl Capture {
     fn new(r: &Recorder) -> Result<Capture, Fault> {
         let _ours = Ours::new();
-<<<<<<< HEAD
         // The folder is made at the start, with the shaders recorded since
         // in it: one deleted while the game runs (clearing old captures)
         // cannot be made again with them (2026-11-28: "path not found").
@@ -339,8 +338,6 @@ impl Capture {
             )
             .into());
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let device = r.device().ok_or("no device")?;
         let queues = lock(&r.queues).clone();
         let direct = queues

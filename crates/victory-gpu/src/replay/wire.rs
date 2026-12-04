@@ -373,7 +373,6 @@ wire_enum! {
         31 Indirect { signature: u32, most: u32, args: u32, at: u64, count: u32, count_at: u64 },
         32 WriteImmediate { all: Vec<(Va, u32, i32)> },
         33 DepthBounds { min: f32, max: f32 },
-<<<<<<< HEAD
         /// An enhanced `Barrier` call (`ID3D12GraphicsCommandList7`): its
         /// global barriers (sync before and after, access before and
         /// after), and those of buffers and textures.
@@ -396,14 +395,6 @@ wire_struct! {
 /// The highest kind number of [`Cmd`].
 #[cfg(test)]
 const LAST_CMD: u8 = 34;
-=======
-    }
-}
-
-/// The highest kind number of [`Cmd`].
-#[cfg(test)]
-const LAST_CMD: u8 = 33;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 impl Cmd {
     /// The commands of a list's bytes.
@@ -434,14 +425,11 @@ impl Cmd {
             )
     }
 
-<<<<<<< HEAD
     /// Whether it is a barrier call, of either kind.
     pub fn is_barrier(&self) -> bool {
         matches!(self, Cmd::Barriers { .. } | Cmd::Enhanced { .. })
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Whether it runs the pipeline bound.
     pub fn runs_shaders(&self) -> bool {
         matches!(
@@ -848,7 +836,6 @@ pub(crate) mod tests {
                 min: 0.25,
                 max: 0.75,
             },
-<<<<<<< HEAD
             Cmd::Enhanced {
                 globals: vec![[0x1, 0x2, 0x8, 0x80]],
                 buffers: vec![BufferBarrier {
@@ -867,8 +854,6 @@ pub(crate) mod tests {
                     flags: 1,
                 }],
             },
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         ]
     }
 

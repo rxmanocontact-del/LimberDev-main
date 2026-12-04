@@ -38,21 +38,14 @@
 use super::*;
 use crate::shadow::Shadow;
 
-<<<<<<< HEAD
 pub(super) const fn on() -> bool {
     true
-=======
-pub(super) fn on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_COPIES_IN_PLACE").is_none_or(|v| v != "0"))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// The most bytes copied out of memory shaders do not write.
 const MOST: usize = 8 << 20;
 
 /// Since the last frame-rate line: copies at their place, their bytes, those
-<<<<<<< HEAD
 /// out of a host copy, texture copies out of one, fills taken out of a copy's
 /// source ([`Sources`]), and copies (into textures too) out of memory in place
 /// ([`shaders_own`]).
@@ -150,10 +143,6 @@ impl Sources {
         Some(put)
     }
 }
-=======
-/// out of a host copy, and texture copies out of one.
-pub(super) static STATS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 /// What the CPU does at submission for a copy at its place in a list.
 pub(super) struct Placed {
@@ -164,7 +153,6 @@ pub(super) struct Placed {
     pub(super) shadow: std::sync::Arc<Shadow>,
     /// Upload memory the list copies from, to be given the source's bytes.
     from: Option<usize>,
-<<<<<<< HEAD
     /// A fill of the list behind it took its bytes from the source
     /// ([`Sources::of`]).
     pub(super) through: bool,
@@ -176,11 +164,6 @@ impl Placed {
         self.from.is_some()
     }
 
-=======
-}
-
-impl Placed {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Whether flights that write `written` are waited for.
     pub(super) fn waits(&self, written: &[(usize, usize)]) -> Waits {
         let source = touches(written, self.src, self.src + self.len);
@@ -211,7 +194,6 @@ impl Placed {
         if !free {
             return None;
         }
-<<<<<<< HEAD
         let ok = copy_mapped(self.dst as *mut u8, bytes.as_ptr(), self.len, true);
         crate::watch::wrote(self.dst, self.len);
         if ok {
@@ -219,11 +201,6 @@ impl Placed {
         }
         // Fallback path when bulk copy fell back to page-by-page: verify all
         // bytes landed in title memory.
-=======
-        copy_mapped(self.dst as *mut u8, bytes.as_ptr(), self.len, true);
-        crate::watch::wrote(self.dst, self.len);
-        // Title memory that is not all there was left alone.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut there = vec![0u8; self.len];
         (read_into(self.dst as *const u8, &mut there) && there == bytes).then_some(bytes)
     }
@@ -238,7 +215,6 @@ pub(super) enum Waits {
     Yes,
 }
 
-<<<<<<< HEAD
 /// Whether a refresh of another host copy of a copy's destination, behind the
 /// copy, waits for the flights that keep it out of title memory, as a read on
 /// the CPU does (`VICTORY_PLACED_OTHERS=1`; `2`: a refresh waits for whatever
@@ -426,27 +402,10 @@ pub(super) fn read_by_but(runs: &[&HostList], written: &[(usize, usize)], done: 
             }
             let _ = kind;
             read
-=======
-/// Whether a step of `runs` reads one of `ranges` on the CPU.
-pub(super) fn read_by(runs: &[&HostList], mut ranges: Vec<(usize, usize)>) -> bool {
-    join_ranges(&mut ranges, []);
-    runs.iter().any(|list| {
-        list.deferred().copies.iter().any(|step| match step {
-            &Step::Copy(_, src, len) | &Step::Fill(_, src, len, _) => touches(&ranges, src, src + len),
-            Step::Texture(staging) => {
-                let (at, len) = staging.memory();
-                touches(&ranges, at, at + len)
-            }
-            &Step::Plane((at, len), _) => touches(&ranges, at, at.saturating_add(len)),
-            Step::Host(_, (from, to)) => touches(&ranges, *from, *to),
-            Step::Placed(p) => p.from.is_some() && touches(&ranges, p.src, p.src + p.len),
-            _ => false,
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         })
     })
 }
 
-<<<<<<< HEAD
 /// Diagnostics: the steps found reading what a copy at its place writes
 /// ([`read_by`]) since the last frame line: another such copy, a buffer copy,
 /// a fill, a texture, a step of ours, a refresh of another host copy.
@@ -495,17 +454,11 @@ unsafe fn copy_barrier(host: &Host, rec: &super::rec::Rec, before: bool) {
     unsafe { wait_for_all(host, rec) };
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// Everything recorded so far is done, and seen, before what follows.
 ///
 /// # Safety
 /// An open list.
-<<<<<<< HEAD
 pub(super) unsafe fn wait_for_all(host: &Host, list: &ID3D12GraphicsCommandList) {
-=======
-unsafe fn wait_for_all(host: &Host, list: &ID3D12GraphicsCommandList) {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     static ENHANCED: OnceLock<bool> = OnceLock::new();
     let enhanced = *ENHANCED.get_or_init(|| {
         let mut o = D3D12_FEATURE_DATA_D3D12_OPTIONS12::default();
@@ -561,7 +514,6 @@ unsafe fn wait_for_all(host: &Host, list: &ID3D12GraphicsCommandList) {
 }
 
 /// The host copy of `[src, src + len)` if shaders write it: what it holds at
-<<<<<<< HEAD
 /// a place in a list is not what title memory holds at submission. A copy of
 /// memory only the GPU uses (`crate::watch::gpu_only`) is all there is of it:
 /// title memory there holds nothing current.
@@ -586,11 +538,6 @@ fn shaders_own(src: usize, len: usize) -> Option<std::sync::Arc<Shadow>> {
 fn in_place() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| crate::switch::on("VICTORY_PLACED_IN_PLACE"))
-=======
-/// a place in a list is not what title memory holds at submission.
-fn shaders_own(src: usize, len: usize) -> Option<std::sync::Arc<Shadow>> {
-    crate::shadow::peek(src as u64, len as u64).filter(|s| s.written() && !s.in_place())
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 impl HostList {
@@ -603,7 +550,6 @@ impl HostList {
         let Some(host) = host() else {
             return false;
         };
-<<<<<<< HEAD
         // Into memory only the GPU uses: its host copy, made now if there is
         // none yet (a copy into title memory at submission would reach no
         // copy, and nothing brings title memory up there).
@@ -613,9 +559,6 @@ impl HostList {
             crate::shadow::peek(dst as u64, len as u64)
         };
         let Some(to) = to.filter(|s| !s.in_place()) else {
-=======
-        let Some(to) = crate::shadow::peek(dst as u64, len as u64).filter(|s| !s.in_place()) else {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             return false;
         };
         let own = shaders_own(src, len);
@@ -632,11 +575,7 @@ impl HostList {
         to.refresh(self, dst as u64, len as u64);
         // SAFETY (both): an open list; live buffers (the list holds the
         // copies and its scratch memory), ranges inside them.
-<<<<<<< HEAD
         unsafe { copy_barrier(host, &self.list, true) };
-=======
-        unsafe { wait_for_all(host, &self.list) };
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         match (&own, &scratch) {
             (Some(from), _) => {
                 from.refresh(self, src as u64, len as u64);
@@ -647,13 +586,8 @@ impl HostList {
                     };
                     unsafe {
                         self.list.CopyBufferRegion(&between, 0, &from.buffer, offset, len as u64);
-<<<<<<< HEAD
                         self.list.barriers(&[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
                         copy_barrier(host, &self.list, true);
-=======
-                        self.list.ResourceBarrier(&[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-                        wait_for_all(host, &self.list);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         self.list.CopyBufferRegion(&to.buffer, at, &between, 0, len as u64);
                     }
                 } else {
@@ -666,7 +600,6 @@ impl HostList {
             },
             (None, None) => return false,
         }
-<<<<<<< HEAD
         unsafe { copy_barrier(host, &self.list, false) };
         STATS[0].fetch_add(1, Ordering::Relaxed);
         STATS[1].fetch_add(len as u64, Ordering::Relaxed);
@@ -674,20 +607,12 @@ impl HostList {
         let reads_on_cpu = scratch.is_some();
         let mut deferred = self.deferred();
         let idx = deferred.copies.len();
-=======
-        unsafe { wait_for_all(host, &self.list) };
-        STATS[0].fetch_add(1, Ordering::Relaxed);
-        STATS[1].fetch_add(len as u64, Ordering::Relaxed);
-        to.gpu_writes(self, dst as u64, len as u64);
-        let mut deferred = self.deferred();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         deferred.copies.push(Step::Placed(Placed {
             dst,
             src,
             len,
             shadow: to,
             from: scratch.map(|s| s.2 as usize),
-<<<<<<< HEAD
             through: false,
         }));
         deferred.blockers.push((idx, Blocker::Placed { src, dst, len, reads_on_cpu }));
@@ -700,11 +625,6 @@ impl HostList {
         }
         deferred.title_written();
         self.changed_buffers();
-=======
-        }));
-        deferred.title_written();
-        self.changed_something();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         true
     }
 
@@ -722,17 +642,10 @@ impl HostList {
         STATS[3].fetch_add(1, Ordering::Relaxed);
         // SAFETY: an open list; live buffers, ranges inside them.
         unsafe {
-<<<<<<< HEAD
             copy_barrier(host, &self.list, true);
             self.list.CopyBufferRegion(&between, 0, &from.buffer, from.offset(src as u64), len as u64);
             self.list.barriers(&[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
             copy_barrier(host, &self.list, false);
-=======
-            wait_for_all(host, &self.list);
-            self.list.CopyBufferRegion(&between, 0, &from.buffer, from.offset(src as u64), len as u64);
-            self.list.ResourceBarrier(&[transition(&between, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
-            wait_for_all(host, &self.list);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         Some(between)
     }
@@ -748,7 +661,6 @@ impl HostList {
 
 #[cfg(test)]
 mod tests {
-<<<<<<< HEAD
     use super::*;
 
     /// Copies at their place, copies on the CPU and fills in random order
@@ -828,8 +740,6 @@ mod tests {
         assert_eq!(s.from(0x3000, 0x10), None);
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// What copies with two sides cost to make (ignored: a measurement for
     /// `VICTORY_CARD_ALL`): buffers of 64 KiB on the card and in the PC's
     /// memory.

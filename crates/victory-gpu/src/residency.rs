@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 //! Host-memory admission for speculative texture work and reusable upload storage.
 //!
 //! From codec-d/cool_fox (641835a4, fabb872a, c64fc9b4, 08e4574d, e94d277a; the
@@ -11,23 +10,17 @@
 //! or less (or `VICTORY_RESIDENCY_LIMITED=1`) the budgets of a smaller PC.
 //! Off, nothing here changes anything, except that for 500 ms after the card
 //! refused memory (E_OUTOFMEMORY) the texture pass stops ([`upload_refused`]).
-=======
-﻿//! Host-memory admission for speculative texture work and reusable upload storage.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 const MIB: u64 = 1 << 20;
-<<<<<<< HEAD
 
 /// `VICTORY_RESIDENCY=1`: the memory budgets of this module (off by default).
 pub(crate) fn on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("VICTORY_RESIDENCY").is_some_and(|v| v == "1"))
 }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 const GIB: u64 = 1 << 30;
 static PRESSURED: AtomicBool = AtomicBool::new(false);
 static HEADROOM: AtomicU64 = AtomicU64::new(u64::MAX);
@@ -39,19 +32,6 @@ fn memory_status() -> Option<MEMORYSTATUSEX> {
     (unsafe { GlobalMemoryStatusEx(&mut status) } != 0).then_some(status)
 }
 
-<<<<<<< HEAD
-=======
-/// The PC's physical memory in all, in bytes.
-pub(crate) fn total_physical() -> Option<u64> {
-    memory_status().map(|s| s.ullTotalPhys)
-}
-
-/// What the PC can commit now (its memory and its page file as they are), in bytes.
-pub(crate) fn commit_limit() -> Option<u64> {
-    memory_status().map(|s| s.ullTotalPageFile)
-}
-
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 // The texture sweep may run for seconds inside a single submitted frame.
 static NEXT_COMMIT_SAMPLE: AtomicU64 = AtomicU64::new(0);
 static AVAILABLE_COMMIT: AtomicU64 = AtomicU64::new(u64::MAX);
@@ -113,12 +93,9 @@ pub(crate) fn admit_texture_pass(bake: bool) -> bool {
     if now < RETRY_UPLOAD_AT.load(Ordering::Relaxed) {
         return false;
     }
-<<<<<<< HEAD
     if !on() {
         return true;
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     has_upload_reserve(sample_commit(now), bake)
 }
 
@@ -126,12 +103,9 @@ pub(crate) fn admit_texture_pass(bake: bool) -> bool {
 /// (reusing existing free ranges in already-committed pool blocks stays open
 /// whenever `admit_texture_pass` is true).
 pub(crate) fn allow_staging_growth(bake: bool) -> bool {
-<<<<<<< HEAD
     if !on() {
         return true;
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let now = crate::host::coarse_ms();
     if now < RETRY_UPLOAD_AT.load(Ordering::Relaxed) {
         return false;
@@ -141,14 +115,10 @@ pub(crate) fn allow_staging_growth(bake: bool) -> bool {
 
 pub(crate) fn limited_host_ram() -> bool {
     static LIMITED: OnceLock<bool> = OnceLock::new();
-<<<<<<< HEAD
     *LIMITED.get_or_init(|| {
         on() && (std::env::var_os("VICTORY_RESIDENCY_LIMITED").is_some_and(|v| v == "1")
             || memory_status().is_some_and(|s| s.ullTotalPhys <= 32 * GIB))
     })
-=======
-    *LIMITED.get_or_init(|| memory_status().is_some_and(|s| s.ullTotalPhys <= 32 * GIB))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
@@ -161,12 +131,9 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
 
 /// Called by the once-per-second submission sweep. A failed sample keeps the last good state.
 pub(crate) fn refresh() {
-<<<<<<< HEAD
     if !on() {
         return;
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let Some(status) = memory_status() else { return };
     let (physical, commit) = (status.ullAvailPhys, status.ullAvailPageFile);
     HEADROOM.store(physical.min(commit), Ordering::Relaxed);
@@ -204,12 +171,9 @@ pub(crate) fn pressured() -> bool {
 /// True when OS commit headroom is critically low (< 1.5 GiB) or an allocation
 /// just failed with `E_OUTOFMEMORY`, requiring emergency throttling.
 pub(crate) fn critical_commit() -> bool {
-<<<<<<< HEAD
     if !on() {
         return false;
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     let now = crate::host::coarse_ms();
     now < RETRY_UPLOAD_AT.load(Ordering::Relaxed) || sample_commit(now) < 1536 * MIB
 }

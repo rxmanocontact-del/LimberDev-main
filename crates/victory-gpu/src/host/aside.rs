@@ -9,7 +9,6 @@
 //! reads when the list runs: both are there when the list is closed
 //! (`HostList::close` waits), and the refreshes stand at the place in the
 //! list's steps where the pass was begun.
-<<<<<<< HEAD
 //!
 //! Or rather, with `VICTORY_SWEEP_FIRST` (on), in the first list **given to
 //! the card** in a frame that picks views from the heap ([`Sweeps`]). The pass
@@ -22,8 +21,6 @@
 //! culled them read the old data and what used that the new.
 
 use std::sync::Arc;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 use super::*;
 
@@ -31,42 +28,27 @@ use super::*;
 pub(crate) type Refresh = (std::sync::Arc<crate::shadow::Shadow>, u64, u64);
 
 /// What is being found, until it is.
-<<<<<<< HEAD
 pub(crate) struct Coming(Mutex<Option<Arc<Vec<Refresh>>>>, std::sync::Condvar);
-=======
-pub(crate) struct Coming(Mutex<Option<Vec<Refresh>>>, std::sync::Condvar);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 /// Since the last frame line: microseconds lists waited at their close.
 pub(crate) static WAITED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 impl Coming {
     /// What was found.
-<<<<<<< HEAD
     pub(crate) fn wait(&self) -> Arc<Vec<Refresh>> {
-=======
-    pub(crate) fn wait(&self) -> Vec<Refresh> {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let began = std::time::Instant::now();
         let _waiting = crate::timeline::span("a list's close waits for the heap's views");
         let mut found = self.0.lock().unwrap_or_else(|e| e.into_inner());
         loop {
-<<<<<<< HEAD
             if let Some(found) = found.as_ref() {
                 WAITED.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
                 return found.clone();
-=======
-            if let Some(found) = found.take() {
-                WAITED.fetch_add(began.elapsed().as_micros() as u64, Ordering::Relaxed);
-                return found;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
             found = self.1.wait(found).unwrap_or_else(|e| e.into_inner());
         }
     }
 
     fn found(&self, what: Vec<Refresh>) {
-<<<<<<< HEAD
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(what));
         self.1.notify_all();
     }
@@ -202,16 +184,6 @@ pub(super) fn log(frames: f64) {
 
 pub(crate) const fn on() -> bool {
     true
-=======
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(what);
-        self.1.notify_all();
-    }
-}
-
-pub(crate) fn on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_HEAP_PASS_ASIDE").is_none_or(|v| v != "0"))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -234,16 +206,7 @@ pub(crate) fn begin(work: impl FnOnce() -> Vec<Refresh> + Send + 'static) -> std
             .name("victory-aside".into())
             .spawn(move || {
                 crate::cores::keep_on_fast_cores("victory-aside");
-<<<<<<< HEAD
                 jobs.into_iter().for_each(|job| job())
-=======
-                // (The submitting thread waits for its pass at the lists' close.)
-                let mut priority = crate::cores::Priority::new();
-                jobs.into_iter().for_each(|job| {
-                    priority.keep();
-                    job()
-                })
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             })
             .ok()
             .map(|_| Mutex::new(send))
@@ -259,7 +222,6 @@ pub(crate) fn begin(work: impl FnOnce() -> Vec<Refresh> + Send + 'static) -> std
     coming
 }
 
-<<<<<<< HEAD
 /// The texture pass runs on its own thread (`victory-textures`) alongside list
 /// recording whenever `VICTORY_UPLOAD_AHEAD` is enabled.
 pub(crate) const fn textures_switch() -> bool {
@@ -397,13 +359,10 @@ pub(crate) fn texture_pass_here() -> std::sync::MutexGuard<'static, ()> {
     held
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 #[cfg(test)]
 mod tests {
     use super::*;
 
-<<<<<<< HEAD
     fn pass(what: Option<Vec<Refresh>>) -> Arc<Coming> {
         let coming = Arc::new(Coming(Mutex::new(None), std::sync::Condvar::new()));
         if let Some(what) = what {
@@ -477,8 +436,6 @@ mod tests {
         assert!(!handed.holds(5, 3) && !handed.holds(3, 2) && !handed.holds(7, 4));
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     #[test]
     fn what_is_found_is_waited_for_and_a_panic_lets_the_list_go_on() {
         let (go, wait) = std::sync::mpsc::channel::<()>();

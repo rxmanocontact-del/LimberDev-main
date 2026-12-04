@@ -3,10 +3,7 @@
 //! offsets or byte-pattern signatures). What may and may not be stored here
 //! is defined in docs/asset-policy.md.
 
-<<<<<<< HEAD
 pub mod rpf9;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub mod sgd5;
 
 /// A specific build of the title executable we know how to run.

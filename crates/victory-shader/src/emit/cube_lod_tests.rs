@@ -137,7 +137,6 @@ fn guest_cube_gradient_selects_mip_by_footprint() {
         assert_eq!(levels.as_slice(), expected, "{name}");
     }
 }
-<<<<<<< HEAD
 
 /// A compute program's `image_sample` and `image_sample_b` take their level
 /// from the quad of lanes, as the console's hardware does, with
@@ -264,5 +263,3 @@ fn compute_implicit_samples_take_the_level_from_the_quad() {
         }
     }
 }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

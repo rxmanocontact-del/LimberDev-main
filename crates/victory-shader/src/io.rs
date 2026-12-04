@@ -30,7 +30,6 @@
 //! each with an edge flag above it, bit 31 culls); `param` entries with
 //! bit 7 are per-primitive outputs. One lane sends the output counts
 //! (`s_sendmsg` GS_ALLOC_REQ, m0 = vertices | primitives << 12).
-<<<<<<< HEAD
 //!
 //! Geometry programs (the GS half of a merged ES+GS stage, see `native`)
 //! read their input vertices from LDS at the vertex offsets the hardware
@@ -41,8 +40,6 @@
 //! the dword from the vertex's start. Every LDS write is an output vertex's
 //! (all through one base address, the instruction's offsets naming the
 //! dword); `s_sendmsg` GS emit and cut end a vertex and a strip.
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 
 use crate::ShaderError;
 use crate::gfx10::{Fields, Operand};
@@ -83,7 +80,6 @@ pub enum Input {
     MeshGroup,
     /// Mesh: s3, the wave's index in the group in bits 24-27.
     MergedWaveInfo,
-<<<<<<< HEAD
     /// Geometry: two input vertices' LDS offsets in dwords, 16 bits each
     /// (0: v0, vertices 0 and 1; 1: v1, vertices 2 and 3; 2: v4, 4 and 5).
     GsVertexOffsets(u8),
@@ -102,8 +98,6 @@ pub struct Geometry {
     pub writes: Vec<(Site, u32)>,
     /// `s_sendmsg` sites and their immediates.
     pub messages: Vec<(Site, u16)>,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,11 +218,8 @@ pub struct Io {
     /// Compute: how many SGPRs the hardware initializes
     /// ([`ComputeIo::initialized_sgprs`](crate::native::ComputeIo::initialized_sgprs)).
     pub initialized_sgprs: Option<u8>,
-<<<<<<< HEAD
     /// Geometry programs: their vertex reads and writes.
     pub geometry: Option<Geometry>,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Raises the I/O of `p`, built from `native`'s patched code. Fails for
@@ -341,7 +332,6 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
             ];
             (loaded, &[][..], &ms.outputs[..])
         }
-<<<<<<< HEAD
         (StageIo::Gs(_), HwStage::Gs) => {
             let loaded = vec![
                 (Reg::V(0), Input::GsVertexOffsets(0)),
@@ -352,8 +342,6 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
             ];
             (loaded, &[][..], &[][..])
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         _ => return Err(unsupported(0, "I/O of this stage")),
     };
     let inputs: Vec<(Value, Input)> = p
@@ -515,7 +503,6 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
             }
         }
     }
-<<<<<<< HEAD
     if native.stage == HwStage::Gs {
         if let Some(e) = io.exports.first() {
             let at = p.blocks[e.site.0].insts[e.site.1].machine.offset;
@@ -523,8 +510,6 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
         }
         io.geometry = Some(geometry(p, &inputs, &defs)?);
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     if first_halves.is_empty() {
         return Ok(io);
     }
@@ -574,7 +559,6 @@ pub fn raise(p: &Program, native: &NativeProgram) -> Result<Io, ShaderError> {
     Ok(io)
 }
 
-<<<<<<< HEAD
 /// A geometry program's LDS reads and writes and its messages (see the
 /// module notes and [`Geometry`]).
 fn geometry(
@@ -806,8 +790,6 @@ impl Tracer<'_> {
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 /// The pixel input VGPRs that `addr` enables, with their meaning.
 fn ps_vgprs(addr: u32) -> Vec<(u8, Input)> {
     let mut out = Vec::new();

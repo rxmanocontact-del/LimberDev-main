@@ -78,7 +78,6 @@ fn host_export(cache: &OnceLock<Option<usize>>, name: &CStr) -> Option<usize> {
     })
 }
 
-<<<<<<< HEAD
 /// The host's serializer refused a description the title made for the
 /// console's, whose serializer takes it (a flag the host runtime does not
 /// know: Windows 10's in-box runtime refuses the directly indexed heap
@@ -118,8 +117,6 @@ fn clear(error: *mut *mut c_void) {
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn without_console_flags(desc: Desc) -> Desc {
     if desc.flags & CONSOLE_FLAGS != 0 {
         tracing::debug!(
@@ -149,7 +146,6 @@ pub extern "system" fn serialize(
         tracing::warn!("no host d3d12.dll to serialize root signatures");
         return E_NOTIMPL;
     };
-<<<<<<< HEAD
     let desc = without_console_flags(desc);
     clear(error);
     // SAFETY: the export has this signature; it takes what the title passed.
@@ -157,17 +153,6 @@ pub extern "system" fn serialize(
         unsafe { std::mem::transmute::<usize, Serialize>(address)(&desc, version, blob, error) };
     note_refusal(hr, desc.flags, error);
     hr
-=======
-    // SAFETY: the export has this signature; it takes what the title passed.
-    unsafe {
-        std::mem::transmute::<usize, Serialize>(address)(
-            &without_console_flags(desc),
-            version,
-            blob,
-            error,
-        )
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// `d3d12_xs!D3D12SerializeVersionedRootSignature`.
@@ -189,17 +174,12 @@ pub extern "system" fn serialize_versioned(
         desc: without_console_flags(desc.desc),
         ..desc
     };
-<<<<<<< HEAD
     clear(error);
     // SAFETY: the export has this signature; it takes what the title passed.
     let hr =
         unsafe { std::mem::transmute::<usize, SerializeVersioned>(address)(&desc, blob, error) };
     note_refusal(hr, desc.desc.flags, error);
     hr
-=======
-    // SAFETY: the export has this signature; it takes what the title passed.
-    unsafe { std::mem::transmute::<usize, SerializeVersioned>(address)(&desc, blob, error) }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 type Deserialize =
@@ -572,7 +552,6 @@ mod tests {
         slot::<extern "system" fn(This) -> u32>(blob, 0x10)(blob);
     }
 
-<<<<<<< HEAD
     /// A flag the host runtime does not know: the title gets the host's
     /// failure, no blob and the host's reason, as from Windows 10's in-box
     /// runtime for the directly indexed heap flags (#168).
@@ -610,8 +589,6 @@ mod tests {
         slot::<extern "system" fn(This) -> u32>(error, 0x10)(error);
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Version 1.0 through the versioned entry point, with a console flag.
     #[cfg(windows)]
     #[test]

@@ -83,11 +83,8 @@ impl HostPolicy {
         #[cfg(windows)]
         if let ImportSymbol::Name { name, .. } = symbol {
             let ours = victory_gpu::titlewrite::import(name, address);
-<<<<<<< HEAD
             // Renderer port #2: records copied into the view heap are marked.
             let ours = victory_gpu::port_descriptors::import(name, ours);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             if ours != address {
                 return Some(ours);
             }

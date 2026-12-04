@@ -19,10 +19,7 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::core::Interface;
 
 use super::edit::{self, Clamp, RESULTS};
-<<<<<<< HEAD
 pub use super::edit::AmbientEdit;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use super::gpu::{self, Seen, Worker};
 use super::snap::read_sub;
 use super::states::{
@@ -81,7 +78,6 @@ pub struct Options {
     pub batch_clamps: u32,
     pub skip_hash_passes: bool,
     pub one_submit: bool,
-<<<<<<< HEAD
     /// Submissions with no copies of what the CPU wrote before them joined
     /// to the one before, with a full wait between: as the host sends the
     /// parts it prepared together (`VICTORY_JOIN_SEND`).
@@ -123,8 +119,6 @@ pub struct Options {
     /// and the fill light it found.
     pub ambient: Option<edit::AmbientEdit>,
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Copies of what the CPU wrote leave alone what the card wrote in this
     /// run (`merge`).
     pub merge: bool,
@@ -156,7 +150,6 @@ pub struct Options {
     /// The system's breadcrumbs after every command, as
     /// `VICTORY_D3D12_DRED=light` has them.
     pub breadcrumbs: bool,
-<<<<<<< HEAD
     /// Bytes put over buffers' contents wherever the capture brings them
     /// (the frame's start and what the CPU wrote between submissions): to
     /// see what a pass does with other inputs, as the title's own would
@@ -207,8 +200,6 @@ fn poke_staging(pokes: &[Poke], res: u32, at: u64, staging: &ID3D12Resource, off
         staging.Unmap(0, None);
         put
     }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 impl Default for Options {
@@ -227,7 +218,6 @@ impl Default for Options {
             batch_clamps: 0,
             skip_hash_passes: false,
             one_submit: false,
-<<<<<<< HEAD
             join_quiet: false,
             join_parts: 0,
             join_clamps: false,
@@ -236,8 +226,6 @@ impl Default for Options {
             reflect: None,
             ambient_depth: None,
             ambient: None,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             merge: true,
             wait_all: false,
             wait_lists: false,
@@ -251,10 +239,7 @@ impl Default for Options {
             compare: false,
             debug: false,
             breadcrumbs: false,
-<<<<<<< HEAD
             pokes: Vec::new(),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
     }
 }
@@ -267,7 +252,6 @@ impl Options {
             || self.batch_clamps > 0
             || self.skip_hash_passes
             || self.one_submit
-<<<<<<< HEAD
             || self.join_quiet
             || self.join_parts > 0
             || self.join_clamps
@@ -276,8 +260,6 @@ impl Options {
             || self.reflect.is_some()
             || self.ambient_depth.is_some()
             || self.ambient.is_some()
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             || self.wait_all
             || self.wait_lists
             || self.only.is_some()
@@ -293,7 +275,6 @@ impl Options {
             batch_clamps: 0,
             skip_hash_passes: false,
             one_submit: false,
-<<<<<<< HEAD
             join_quiet: false,
             join_parts: 0,
             join_clamps: false,
@@ -302,8 +283,6 @@ impl Options {
             reflect: None,
             ambient_depth: None,
             ambient: None,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             wait_all: false,
             wait_lists: false,
             awake: false,
@@ -329,13 +308,10 @@ pub struct Report {
     pub categories: Vec<(String, f64, u32)>,
     /// With detailed timing: ms, count and name of the costliest pipelines.
     pub shaders: Vec<(f64, u32, String)>,
-<<<<<<< HEAD
     /// With detailed timing: the costliest lists, by their place in the
     /// frame: ms (median of the loops) and the pipelines that take most of
     /// it.
     pub lists: Vec<(usize, f64, String)>,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// Against the presented picture: dB (infinite: the same), and whether
     /// its bytes are the same.
     pub picture: Option<(f64, bool)>,
@@ -392,15 +368,12 @@ impl Report {
                 let _ = writeln!(t, "    {ms:8.2}  {n:6}  {name}");
             }
         }
-<<<<<<< HEAD
         if !self.lists.is_empty() {
             let _ = writeln!(t, "  costliest lists, ms (place in the frame: what takes most of it):");
             for (place, ms, what) in &self.lists {
                 let _ = writeln!(t, "    {ms:8.2}  {place:4}: {what}");
             }
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         match self.picture {
             Some((_, true)) => _ = writeln!(t, "  picture: the same bytes as presented"),
             Some((db, false)) => {
@@ -458,7 +431,6 @@ fn chosen(r: &wire::Resource, only: &[String]) -> bool {
     })
 }
 
-<<<<<<< HEAD
 /// A command's category in a list of ours (one that runs no shader of the
 /// title's: the host's state preludes, its copies of what the CPU sent up,
 /// the card copies' passes), for the detailed timing's sums by owner.
@@ -539,8 +511,6 @@ fn raw_twins_at() -> u32 {
     std::env::var("VICTORY_REPLAY_RAW_VIEWS").ok().and_then(|v| v.parse().ok()).unwrap_or(2_097_152)
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn median(v: &[f64]) -> f64 {
     let mut v = v.to_vec();
     v.sort_by(f64::total_cmp);
@@ -660,7 +630,6 @@ pub fn listing(folder: &Path, lists: (u32, u32), line: &mut dyn FnMut(&str)) -> 
         } else {
             let d = &r.desc;
             line(&format!(
-<<<<<<< HEAD
                 "texture {} {}x{}x{} mips {} f{} flags {:#x} layout {}, {:?}{}: {}",
                 r.id,
                 d.width,
@@ -692,15 +661,6 @@ pub fn listing(folder: &Path, lists: (u32, u32), line: &mut dyn FnMut(&str)) -> 
                 d.res, d.at, d.len, d.file
             ));
         }
-=======
-                "texture {} {}x{}x{} mips {} f{}: {}",
-                r.id, d.width, d.height, d.depth, d.mips, d.format, r.name
-            ));
-        }
-    }
-    let mut place = 0;
-    for (i, s) in frame.submits.iter().enumerate() {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         for &l in s.lists.iter().filter(|&&l| l != MISSING) {
             let here = place;
             place += 1;
@@ -744,7 +704,6 @@ pub fn replay(folder: &Path, options: &Options) -> Result<Vec<(String, Report)>>
             None => HashMap::new(),
         };
         let mut b = player.prepare(options)?;
-<<<<<<< HEAD
         // (Without, the card's clocks fall between runs: capture-2 took
         // 49 ms a frame instead of 34, with loops from 43 to 56.)
         let _awake = if options.awake { crate::host::awake::start(&player.device, || true) } else { None };
@@ -758,14 +717,6 @@ pub fn replay(folder: &Path, options: &Options) -> Result<Vec<(String, Report)>>
         stamps_a.push(player.once(&plain, &mut a)?);
         out.push(("unchanged".into(), player.finish(&plain, a, &stamps_a)?));
         stamps_b.push(player.once(options, &mut b)?);
-=======
-        let (mut stamps_a, mut stamps_b) = (Vec::new(), Vec::new());
-        for _ in 0..options.loops.max(1) {
-            stamps_a.push(player.once(&plain, &mut a)?);
-            stamps_b.push(player.once(options, &mut b)?);
-        }
-        out.push(("unchanged".into(), player.finish(&plain, a, &stamps_a)?));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         out.push(("with the experiments".into(), player.finish(options, b, &stamps_b)?));
         return Ok(out);
     }
@@ -813,13 +764,10 @@ pub struct Player {
     _target_heaps: Vec<ID3D12DescriptorHeap>,
     /// Copies of what the frame changes, as at its start.
     masters: Vec<(u32, ID3D12Resource)>,
-<<<<<<< HEAD
     /// Textures whose copy is a buffer of their subresources ([`master_copy`]).
     flat_masters: HashSet<u32>,
     /// What the debug layer said as lists ran, for the report.
     said: Vec<String>,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// What the CPU wrote between submissions, and for each submission
     /// where in it.
     deltas: Option<ID3D12Resource>,
@@ -842,7 +790,6 @@ pub struct Player {
     /// States as the last run left them (`diverge`).
     at: States,
     notes: Vec<String>,
-<<<<<<< HEAD
     /// The title's shaders' program names by their hash, from `names.txt`
     /// in the capture (`victory replay --names`), with " (traces)" for those
     /// that trace rays.
@@ -860,8 +807,6 @@ fn read_names(text: &str) -> HashMap<String, String> {
             Some((hash.to_owned(), format!("{name}{traces}")))
         })
         .collect()
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// What a command of a list is timed as.
@@ -902,10 +847,7 @@ impl Player {
             .iter()
             .map(|l| Cmd::all(&l.commands.0))
             .collect::<std::result::Result<_, _>>()?;
-<<<<<<< HEAD
         let names = std::fs::read_to_string(folder.join("names.txt")).map_or_else(|_| HashMap::new(), |t| read_names(&t));
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut player = Player {
             folder,
             worker: Worker::new(&device, &queue)?,
@@ -923,11 +865,8 @@ impl Player {
             targets: HashMap::new(),
             _target_heaps: Vec::new(),
             masters: Vec::new(),
-<<<<<<< HEAD
             flat_masters: HashSet::new(),
             said: Vec::new(),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             deltas: None,
             delta_parts: Vec::new(),
             start: HashMap::new(),
@@ -945,15 +884,11 @@ impl Player {
                 .iter()
                 .map(|n| format!("recorder: {n}"))
                 .collect(),
-<<<<<<< HEAD
             names,
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             frame,
         };
         player.check()?;
         let mut steps: Vec<(&str, std::time::Duration)> = Vec::new();
-<<<<<<< HEAD
         // Each stage is waited for: a card lost names the stage it was lost
         // in, with what the system knows of it (`Player::lost`).
         let mut stage = |player: &mut Player,
@@ -981,23 +916,6 @@ impl Player {
             let said = debug_messages(q);
             player.notes.extend(said.into_iter().map(|m| format!("loading: {m}")));
         }
-=======
-        let mut step = |what: &'static str, at: &mut Instant| {
-            steps.push((what, at.elapsed()));
-            *at = Instant::now();
-        };
-        let mut at = Instant::now();
-        player.make_resources(options.buffers, &options.only_buffers)?;
-        step("resources", &mut at);
-        player.make_pipelines(options.shaders.as_deref())?;
-        step("pipelines", &mut at);
-        player.make_descriptors()?;
-        step("descriptors", &mut at);
-        player.load_contents()?;
-        step("contents", &mut at);
-        player.make_masters(options.buffers, options.restore)?;
-        step("copies to restore from", &mut at);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let steps: Vec<String> = steps
             .iter()
             .map(|(w, d)| format!("{w} {:.1} s", d.as_secs_f64()))
@@ -1020,7 +938,6 @@ impl Player {
         Ok(player)
     }
 
-<<<<<<< HEAD
     /// With the card lost: why, the debug layer's errors, and what the
     /// system's device-removed data says (the fault's address and the
     /// allocations there, the lists that did not finish and where they
@@ -1045,8 +962,6 @@ impl Player {
         &self.notes
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn note(&mut self, n: String) {
         tracing::warn!("{n}");
         self.notes.push(n);
@@ -1088,7 +1003,6 @@ impl Player {
                 "{unknown} root views name memory in no known buffer: they are null in the replay"
             ));
         }
-<<<<<<< HEAD
         // Arguments of indirect calls that are addresses: the replay's
         // buffers lie elsewhere, so they would name memory of nothing.
         let addressed: HashSet<u32> = self
@@ -1120,8 +1034,6 @@ impl Player {
                 "{calls} indirect calls take addresses from their arguments, which are not rewritten: they would read memory of nothing"
             ));
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         Ok(())
     }
 
@@ -1156,18 +1068,6 @@ impl Player {
                 Type: D3D12_HEAP_TYPE_DEFAULT,
                 ..Default::default()
             };
-<<<<<<< HEAD
-=======
-            // (Another vendor's card, `VICTORY_REPLAY_VENDOR`: a card with no memory of its
-            // own has no pool L1, so custom heaps there become plain ones.)
-            let made = gpu::to_props(p);
-            if std::env::var_os("VICTORY_REPLAY_VENDOR").is_some()
-                && made.Type == D3D12_HEAP_TYPE_CUSTOM
-                && made.MemoryPoolPreference == D3D12_MEMORY_POOL_L1
-            {
-                return card;
-            }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             match (gpu::seen(p), buffers) {
                 (Seen::ReadBack, _) => gpu::to_props(p),
                 (_, Buffers::Card) if buffer => card,
@@ -1177,11 +1077,6 @@ impl Player {
                 _ => gpu::to_props(p),
             }
         };
-<<<<<<< HEAD
-=======
-        // Flags a replay has no use for: sharing, display, not zeroed.
-        const DROP: i32 = 0x1 | 0x8 | 0x20 | 0x1000;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let used_by_buffers_only: HashSet<u32> = {
             let mut textures = HashSet::new();
             for r in &self.frame.resources {
@@ -1198,45 +1093,12 @@ impl Player {
                 .filter(|id| !textures.contains(id))
                 .collect()
         };
-<<<<<<< HEAD
         for h in &self.frame.heaps {
-=======
-        // `VICTORY_REPLAY_KEEP=<file>` with `VICTORY_REPLAY_LEAN=1`: only the resources the
-        // file lists are made at all (a few commands on another vendor's card).
-        let lean: Option<HashSet<u32>> = std::env::var("VICTORY_REPLAY_LEAN")
-            .is_ok_and(|v| v.trim() == "1")
-            .then(|| std::env::var_os("VICTORY_REPLAY_KEEP"))
-            .flatten()
-            .and_then(|f| {
-                let text = std::fs::read_to_string(f).ok()?;
-                Some(text.split(|c: char| !c.is_ascii_digit()).filter_map(|w| w.parse().ok()).collect())
-            });
-        // (and only the heaps they lie in)
-        let lean_heaps: Option<HashSet<u32>> = lean.as_ref().map(|k| {
-            self.frame
-                .resources
-                .iter()
-                .filter(|r| k.contains(&r.id))
-                .filter_map(|r| match r.place {
-                    Place::Placed { heap, .. } => Some(heap),
-                    _ => None,
-                })
-                .collect()
-        });
-        for h in &self.frame.heaps {
-            if lean_heaps.as_ref().is_some_and(|k| !k.contains(&h.id)) {
-                continue;
-            }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let desc = D3D12_HEAP_DESC {
                 SizeInBytes: h.size,
                 Properties: props(&h.props, only.is_empty() && used_by_buffers_only.contains(&h.id)),
                 Alignment: h.alignment,
-<<<<<<< HEAD
                 Flags: heap_flags(h.flags),
-=======
-                Flags: D3D12_HEAP_FLAGS(h.flags & !DROP),
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             };
             let mut heap: Option<ID3D12Heap> = None;
             // SAFETY: plain creation.
@@ -1247,12 +1109,6 @@ impl Player {
         let mut failed = 0;
         let mut moves: BTreeMap<String, (u32, u64)> = BTreeMap::new();
         for (index, r) in self.frame.resources.iter().enumerate() {
-<<<<<<< HEAD
-=======
-            if lean.as_ref().is_some_and(|k| !k.contains(&r.id)) {
-                continue;
-            }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let is_buffer = r.desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER.0;
             let moved = is_buffer && chosen(r, only);
             if moved && let Place::Committed { props, .. } = &r.place {
@@ -1260,7 +1116,6 @@ impl Player {
                 let m = moves.entry(format!("{seen:?}")).or_insert((0u32, 0u64));
                 *m = (m.0 + 1, m.1 + r.desc.width);
             }
-<<<<<<< HEAD
             let mut desc = gpu::to_desc(&r.desc);
             // Heaps are made without sharing across adapters (`heap_flags`), so a
             // resource cannot ask for it: buffers placed in a heap the host
@@ -1268,9 +1123,6 @@ impl Player {
             // were refused ("parameter incorrect"), and the frame's work on
             // them read nothing, or hung the card.
             desc.Flags &= !D3D12_RESOURCE_FLAG_ALLOW_CROSS_ADAPTER;
-=======
-            let desc = gpu::to_desc(&r.desc);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let mut made: Option<ID3D12Resource> = None;
             let clear: Option<D3D12_CLEAR_VALUE> = r.clear.map(|c| {
                 // SAFETY: 20 bytes that were a clear value.
@@ -1300,11 +1152,7 @@ impl Player {
                         };
                         self.device.CreateCommittedResource(
                             &p,
-<<<<<<< HEAD
                             heap_flags(*flags),
-=======
-                            D3D12_HEAP_FLAGS(flags & !DROP),
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                             &desc,
                             state,
                             clear,
@@ -1335,13 +1183,10 @@ impl Player {
                     } else {
                         0
                     };
-<<<<<<< HEAD
                     // By its number in device-removed data (`lost`).
                     let named = windows::core::HSTRING::from(format!("{} {}", r.id, r.name));
                     // SAFETY: a live resource; the name is copied.
                     let _ = unsafe { res.SetName(&named) };
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     self.objects.insert(
                         r.id,
                         Object {
@@ -1381,21 +1226,9 @@ impl Player {
                 continue;
             }
             // SAFETY: a blob the host took.
-<<<<<<< HEAD
             let root = unsafe { self.device.CreateRootSignature(0, &blob.0) }
                 .with_context(|| format!("root signature {id}"))?;
             self.roots.insert(*id, root);
-=======
-            let made: windows::core::Result<ID3D12RootSignature> = unsafe { self.device.CreateRootSignature(0, &blob.0) };
-            match made {
-                Ok(root) => {
-                    self.roots.insert(*id, root);
-                }
-                // (Another vendor's card than the one recorded on may refuse one: what
-                // uses it is then not made.)
-                Err(e) => tracing::warn!("root signature {id} not made ({} bytes): {e}", blob.0.len()),
-            }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         for s in &self.frame.signatures {
             if self.signatures.contains_key(&s.id) {
@@ -1508,28 +1341,19 @@ impl Player {
             return format!("pipeline {id}");
         };
         let code: Vec<String> = self.hashes(p);
-<<<<<<< HEAD
         let named = self.program_names(p);
         format!(
             "{}{} (DXIL {})",
-=======
-        format!(
-            "{} (DXIL {})",
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             if p.name.is_empty() {
                 "unnamed"
             } else {
                 &p.name
             },
-<<<<<<< HEAD
             if named.is_empty() { String::new() } else { format!(" {}", named.join(" + ")) },
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             code.join(" ")
         )
     }
 
-<<<<<<< HEAD
     /// The program names of the title's shaders of a pipeline (`names.txt`).
     fn program_names(&self, p: &wire::Pipeline) -> Vec<&str> {
         p.name
@@ -1539,8 +1363,6 @@ impl Player {
             .collect()
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn hashes(&self, p: &wire::Pipeline) -> Vec<String> {
         p.parts
             .iter()
@@ -1647,7 +1469,6 @@ impl Player {
         }
     }
 
-<<<<<<< HEAD
     /// The raw twin `twin` (slot `at`) of buffer view `main` moved to where
     /// the view begins, as the host layer moves it (`descriptor::host::move_raw`)
     /// for a view that does not begin on 16 bytes: the recorded creation is
@@ -1679,8 +1500,6 @@ impl Player {
         crate::descriptor::host::move_raw(at, o.va + start, bytes, by)
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn make_descriptors(&mut self) -> Result<()> {
         // A submission whose views replace ones that were in use gets a
         // version of the heaps of its own: lists are sent without waiting,
@@ -1768,7 +1587,6 @@ impl Player {
                             .CopyDescriptorsSimple(1, at(first + i), at(*first), kind);
                     }
                 }
-<<<<<<< HEAD
                 // Twins moved where their views begin (`move_twin`).
                 let raw = raw_twins_at();
                 let run_slot = |i: u32| -> Option<Slot> {
@@ -1791,8 +1609,6 @@ impl Player {
                         }
                     }
                 }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 let mut all = Vec::new();
                 for changes in &versions {
                     let mine: Vec<&(u32, u32, Slot)> =
@@ -1800,7 +1616,6 @@ impl Player {
                     for (_, i, s) in &mine {
                         if *i < h.count {
                             self.view(s, at(*i), sampler);
-<<<<<<< HEAD
                             current.insert(*i, *s);
                         }
                     }
@@ -1812,8 +1627,6 @@ impl Player {
                             if watched == Some(*i) {
                                 tracing::info!(i, done, main = ?main.map(|m| buffer_bytes(&m)), twin = ?buffer_bytes(s), "twin slot (a version)");
                             }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         }
                     }
                     if mine.is_empty()
@@ -1860,15 +1673,12 @@ impl Player {
                     all.push(Version { heap, gpu });
                 }
                 made.insert(h.id, (all, step as u64));
-<<<<<<< HEAD
                 if moved > 0 {
                     tracing::info!(heap = h.id, moved, "raw twins moved where their views begin (VICTORY_REPLAY_MOVED_TWINS)");
                     self.notes.push(format!(
                         "{moved} raw twins of buffer views moved to where their views begin, as the host layer moves them (VICTORY_REPLAY_MOVED_TWINS=0: as recorded)"
                     ));
                 }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
         }
         self.descriptors = made;
@@ -1976,17 +1786,9 @@ impl Player {
         // Batches of parts with their place in the buffer.
         let mut batches: Vec<Vec<(usize, u64)>> = vec![Vec::new()];
         let (mut at, mut most) = (0u64, 0u64);
-<<<<<<< HEAD
         for (i, (_, len, _)) in parts.iter().enumerate() {
             at = at.next_multiple_of(512);
             if at + len > STAGING && at > 0 {
-=======
-        // (`VICTORY_REPLAY_STEPS`: each part alone and waited for.)
-        let stepped = std::env::var_os("VICTORY_REPLAY_STEPS").is_some();
-        for (i, (_, len, _)) in parts.iter().enumerate() {
-            at = at.next_multiple_of(512);
-            if (at + len > STAGING || stepped) && at > 0 {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 batches.push(Vec::new());
                 at = 0;
             }
@@ -2053,23 +1855,13 @@ impl Player {
             let sent = worker.send(|l| copy(self, l, &list, &buffer));
             self.worker = worker;
             stagings[k].2 = sent?;
-<<<<<<< HEAD
-=======
-            if stepped {
-                self.worker.idle().with_context(|| format!("upload batch {n}"))?;
-            }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         self.worker.idle()?;
         Ok(())
     }
 
-<<<<<<< HEAD
     fn load_contents(&mut self, pokes: &[Poke]) -> Result<()> {
         let poked = AtomicUsize::new(0);
-=======
-    fn load_contents(&mut self) -> Result<()> {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // Idle aliases first: a change of their state may write memory the
         // one in use holds.
         let known: HashSet<u32> = self.frame.contents.iter().map(|c| c.res).collect();
@@ -2087,21 +1879,11 @@ impl Player {
                 if loaded { &mut into } else { &mut early },
             );
         }
-<<<<<<< HEAD
-=======
-        // `VICTORY_REPLAY_KEEP=<file>`: contents only of the resources whose numbers the
-        // file lists (what a few commands read, from `--flow`): the others stay as made.
-        let keep: Option<HashSet<u32>> = std::env::var_os("VICTORY_REPLAY_KEEP").and_then(|f| {
-            let text = std::fs::read_to_string(f).ok()?;
-            Some(text.split(|c: char| !c.is_ascii_digit()).filter_map(|w| w.parse().ok()).collect())
-        });
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let textures: Vec<(Content, u64, u64)> = self
             .frame
             .contents
             .iter()
             .filter(|c| self.objects.contains_key(&c.res))
-<<<<<<< HEAD
             .map(|c| (c.clone(), c.len, c.file))
             .collect();
         let missing = self.frame.contents.len() - textures.len();
@@ -2117,40 +1899,6 @@ impl Player {
                 }
             }
         })?;
-=======
-            .filter(|c| keep.as_ref().is_none_or(|k| k.contains(&c.res)))
-            .map(|c| (c.clone(), c.len, c.file))
-            .collect();
-        let missing = self.frame.contents.len() - textures.len();
-        // `VICTORY_REPLAY_STEPS=<n>`: the state changes in lists of n, each waited for and
-        // counted in the log (to find the one another vendor's card stops at).
-        if let Some(n) = std::env::var("VICTORY_REPLAY_STEPS").ok().and_then(|v| v.trim().parse::<usize>().ok()).filter(|&n| n > 0) {
-            for (k, all) in early.chunks(n).enumerate() {
-                // SAFETY: an open list; live resources.
-                self.worker.run(|list| unsafe { list.ResourceBarrier(all) }).with_context(|| format!("state changes of idle resources, step {k} of {n}"))?;
-            }
-            // SAFETY: as above.
-            self.worker.run(|list| unsafe { list.ResourceBarrier(&[alias()]) }).context("the alias barrier")?;
-            for (k, all) in into.chunks(n).enumerate() {
-                // SAFETY: as above.
-                self.worker.run(|list| unsafe { list.ResourceBarrier(all) }).with_context(|| format!("state changes of loaded resources, step {k} of {n}"))?;
-            }
-            tracing::info!("state changes done: {} idle, {} loaded", early.len(), into.len());
-        } else {
-            self.worker.run(|list| {
-                // SAFETY: an open list; live resources.
-                unsafe {
-                    for all in early.chunks(1000) {
-                        list.ResourceBarrier(all);
-                    }
-                    list.ResourceBarrier(&[alias()]);
-                    for all in into.chunks(1000) {
-                        list.ResourceBarrier(all);
-                    }
-                }
-            })?;
-        }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let file = File::open(self.folder.join("contents.bin"))?;
         self.upload(&textures, &file, |player, list, parts, staging| {
             for (c, len, at) in parts {
@@ -2158,19 +1906,10 @@ impl Player {
                     continue;
                 };
                 let r = &player.frame.resources[o.index];
-<<<<<<< HEAD
                 // SAFETY: an open list; live resources.
                 unsafe {
                     if r.desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER.0 {
                         poked.fetch_add(poke_staging(pokes, c.res, c.first, staging, *at, *len), Ordering::Relaxed);
-=======
-                if std::env::var_os("VICTORY_REPLAY_STEPS").is_some() {
-                    tracing::info!("contents of {} ({}): first {} count {} bytes {}", r.id, r.name, c.first, c.count, len);
-                }
-                // SAFETY: an open list; live resources.
-                unsafe {
-                    if r.desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER.0 {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         list.CopyBufferRegion(&o.res, c.first, staging, *at, *len);
                         continue;
                     }
@@ -2260,10 +1999,7 @@ impl Player {
         self.upload(&first, &file, |player, list, parts, staging| {
             for (d, len, at) in parts {
                 if let Some(o) = player.objects.get(&d.res) {
-<<<<<<< HEAD
                     poked.fetch_add(poke_staging(pokes, d.res, d.at, staging, *at, *len), Ordering::Relaxed);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     // SAFETY: an open list; live buffers.
                     unsafe { list.CopyBufferRegion(&o.res, d.at, staging, *at, *len) };
                 }
@@ -2280,7 +2016,6 @@ impl Player {
                 self.delta_parts[i].push((d, total - later.last().map_or(0, |l| l.1)));
             }
         }
-<<<<<<< HEAD
         // Where the card has no room for them (capture-2: 1.5 GB of 16, with
         // the copies to restore from over the budget), they stay in the PC's
         // memory, written there directly: the card reads them from there, as
@@ -2322,9 +2057,6 @@ impl Player {
                 total >> 20
             ));
         } else if total > 0 {
-=======
-        if total > 0 {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let (buffer, _) = gpu::buffer(
                 &self.device,
                 D3D12_HEAP_TYPE_DEFAULT,
@@ -2333,18 +2065,13 @@ impl Player {
             )?;
             self.deltas = Some(buffer.clone());
             self.upload(&later, &file, |_, list, parts, staging| {
-<<<<<<< HEAD
                 for ((to, d), len, at) in parts {
                     poked.fetch_add(poke_staging(pokes, d.res, d.at, staging, *at, *len), Ordering::Relaxed);
-=======
-                for ((to, _), len, at) in parts {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     // SAFETY: an open list; live buffers.
                     unsafe { list.CopyBufferRegion(&buffer, *to, staging, *at, *len) };
                 }
             })?;
         }
-<<<<<<< HEAD
         if !pokes.is_empty() {
             self.notes.push(format!(
                 "--poke: {} bytes put over the capture's copies ({} asked for)",
@@ -2352,8 +2079,6 @@ impl Player {
                 pokes.iter().map(|p| p.bytes.len()).sum::<usize>()
             ));
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         Ok(())
     }
 
@@ -2404,11 +2129,7 @@ impl Player {
     }
 
     /// Copies of what the frame changes; and the states it leaves.
-<<<<<<< HEAD
     fn make_masters(&mut self, wanted: bool) -> Result<()> {
-=======
-    fn make_masters(&mut self, buffers: Buffers, wanted: bool) -> Result<()> {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut states = States::default();
         for r in &self.frame.resources {
             if r.desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER.0 {
@@ -2558,7 +2279,6 @@ impl Player {
             if r.desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER.0 {
                 desc.Flags = D3D12_RESOURCE_FLAG_NONE;
             }
-<<<<<<< HEAD
             // The copies lie in the PC's memory: they are only read between
             // runs, and the frame's own memory must stay within the budget.
             // With the copies of textures (2.4 GB) and some of buffers on
@@ -2578,16 +2298,6 @@ impl Player {
             if flat {
                 self.flat_masters.insert(id);
             }
-=======
-            // SAFETY: a plain query.
-            let size = unsafe { self.device.GetResourceAllocationInfo(0, &[desc]) }.SizeInBytes;
-            let room = self.room();
-            let buffer = r.desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER.0;
-            // With all buffers in the card's memory there is no room for
-            // their copies as well.
-            let pc = buffer
-                && (buffers == Buffers::Card || room.is_some_and(|room| room < size + (1 << 30)));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             let props = if pc {
                 D3D12_HEAP_PROPERTIES {
                     Type: D3D12_HEAP_TYPE_CUSTOM,
@@ -2633,10 +2343,7 @@ impl Player {
         // Filled now: the resources are as at the frame's start. Masters
         // stay in the copy-source state (buffers decay).
         let (masters, objects, start) = (&self.masters, &self.objects, &self.start);
-<<<<<<< HEAD
         let (device, flat, resources) = (&self.device, &self.flat_masters, &self.frame.resources);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         for some in masters.chunks(256) {
             let (mut before, mut after) = (Vec::new(), Vec::new());
             for (id, m) in some {
@@ -2656,12 +2363,8 @@ impl Player {
                 unsafe {
                     barriers(list, &before);
                     for (id, m) in some {
-<<<<<<< HEAD
                         let o = &objects[id];
                         master_copy(device, list, o, &resources[o.index].desc, m, flat.contains(id), true);
-=======
-                        list.CopyResource(m, &objects[id].res);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     }
                     barriers(list, &after);
                 }
@@ -2747,12 +2450,8 @@ impl Player {
                 barriers(list, &plain);
                 barriers(list, &into);
                 for (id, m) in &restored {
-<<<<<<< HEAD
                     let o = &objects[id];
                     master_copy(&self.device, list, o, &self.frame.resources[o.index].desc, m, self.flat_masters.contains(id), false);
-=======
-                    list.CopyResource(&objects[id].res, *m);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 }
                 if let Some(merger) = &self.merger {
                     for (id, base) in &merger.bases {
@@ -2790,19 +2489,12 @@ impl Player {
             .iter()
             .filter(|p| {
                 let hashes = self.hashes(p);
-<<<<<<< HEAD
                 let named = self.program_names(p);
                 o.skip_shaders.iter().any(|s| {
                     !s.is_empty()
                         && (p.name.contains(s.as_str())
                             || hashes.iter().any(|h| h.contains(s.as_str()))
                             || named.iter().any(|n| n.contains(s.as_str())))
-=======
-                o.skip_shaders.iter().any(|s| {
-                    !s.is_empty()
-                        && (p.name.contains(s.as_str())
-                            || hashes.iter().any(|h| h.contains(s.as_str())))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 })
             })
             .map(|p| p.id)
@@ -2821,7 +2513,6 @@ impl Player {
             .filter(|p| p.parts.iter().any(|part| matches!(part, wire::Part::Code { kind, .. } if *kind == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS.0)))
             .map(|p| p.id)
             .collect();
-<<<<<<< HEAD
         // The reflections' stand-in: after the reflections' resolve, with
         // the buffers the stand-in for the indirect light had in the capture.
         let reflect = o.reflect.and_then(|[level, most, least, outdoors, skylit]| {
@@ -2860,16 +2551,11 @@ impl Player {
         let mut reflected = 0;
         let mut deepened = 0;
         let mut replaced = 0;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut batched = edit::Batched::default();
         let mut jobs = Vec::new();
         let mut scratches = Vec::new();
         let (mut skipped, mut hashed, mut uavs, mut merged) = (0, 0, 0, 0);
-<<<<<<< HEAD
         let (mut joined_clamps, mut clamp_merged, mut scanned) = (0, 0, 0);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut place = 0;
         let mut out = Vec::new();
         for s in &self.frame.submits {
@@ -2893,7 +2579,6 @@ impl Player {
                     && let Some(c) = clamps.get(here as usize)
                 {
                     cmds = edit::skip_clamps(cmds, c);
-<<<<<<< HEAD
                 } else if o.join_clamps
                     && let Some(c) = clamps.get(here as usize)
                 {
@@ -2914,9 +2599,6 @@ impl Player {
                     scanned += n;
                 }
 
-=======
-                }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 if o.batch_clamps > 0 {
                     let scratch = edit::BATCH_SCRATCH - here;
                     let done;
@@ -2952,7 +2634,6 @@ impl Player {
                     (cmds, n) = edit::merge_barriers(cmds);
                     merged += n;
                 }
-<<<<<<< HEAD
                 if let Some(dwords) = o.ambient_depth {
                     (cmds, n) = edit::ambient_depth(cmds, dwords);
                     deepened += n;
@@ -2966,8 +2647,6 @@ impl Player {
                     (cmds, n) = edit::reflect(cmds, resolves, ambient, words, at);
                     reflected += n;
                 }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 lists.push(cmds);
             }
             out.push(lists);
@@ -2986,7 +2665,6 @@ impl Player {
                 .notes
                 .push(format!("--skip-shader left out {skipped} commands"));
         }
-<<<<<<< HEAD
         if o.join_clamps {
             report.notes.push(format!("--join-clamps left out {joined_clamps} clamp passes that wide batches join to the one before"));
         }
@@ -3034,8 +2712,6 @@ impl Player {
                 Err(e) => report.notes.push(format!("--reflect failed: {e:#}")),
             }
         }
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         if o.skip_hash_passes {
             report
                 .notes
@@ -3054,7 +2730,6 @@ impl Player {
         out
     }
 
-<<<<<<< HEAD
     /// What lists edited by [`edit::reflect`] name: the passes and the sky
     /// shares' buffer.
     fn make_reflect(&mut self) -> Result<()> {
@@ -3151,8 +2826,6 @@ impl Player {
         Ok(())
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// What lists edited by [`edit::batch_clamps`] name: the pass, its
     /// tables and scratch buffers.
     fn make_batches(&mut self, jobs: &[u8], scratches: &[(u32, u64)]) -> Result<()> {
@@ -3202,14 +2875,9 @@ impl Player {
             let mut lists = Vec::new();
             for &l in s.lists.iter().filter(|&&l| l != MISSING) {
                 let cmds = self.commands[l as usize].clone();
-<<<<<<< HEAD
                 let size = |id: u32| self.objects.get(&id).map_or(0, |o| self.frame.resources[o.index].desc.width);
                 let found = edit::find_clamps(&cmds, &psos, &mut next, &size);
                 lists.push(edit::keep_clamped(cmds, &found)?);
-=======
-                let found = edit::find_clamps(&cmds, &psos, &mut next);
-                lists.push(edit::keep_clamped(cmds, &found));
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 clamps.push(found);
             }
             submits.push(lists);
@@ -3248,11 +2916,7 @@ impl Player {
             .map(|c| {
                 2 + if o.detailed {
                     c.iter()
-<<<<<<< HEAD
                         .filter(|c| c.works() || c.is_barrier())
-=======
-                        .filter(|c| c.works() || matches!(c, Cmd::Barriers { .. }))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                         .count()
                 } else {
                     0
@@ -3330,11 +2994,7 @@ impl Player {
         // Between submissions that are sent as one: everything waits. A list
         // each: one cannot stand twice in a submission.
         let mut joints = Vec::new();
-<<<<<<< HEAD
         if o.one_submit || o.join_quiet || o.join_parts > 1 {
-=======
-        if o.one_submit {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             for _ in 0..2 * submits.len() {
                 let open = self.plain_list()?;
                 // SAFETY: an open list.
@@ -3491,7 +3151,6 @@ impl Player {
             .map(|s| s.id)
             .collect();
         let mut stamps = Vec::new();
-<<<<<<< HEAD
         // A list of ours: one that runs no shader but ours (the host's state
         // preludes, copies of what the CPU sent up, the card copies' passes);
         // its commands are summed apart from the title's lists' ones.
@@ -3504,8 +3163,6 @@ impl Player {
                 c.runs_shaders() && !clamps.contains(&bound) && !compares.contains(&bound)
             })
         };
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut bound = NONE;
         // What the compute side has bound.
         let mut compute: Vec<Cmd> = Vec::new();
@@ -3556,20 +3213,12 @@ impl Player {
                 // SAFETY: an open list.
                 unsafe { self.wait_for_all(list) };
             }
-<<<<<<< HEAD
             let timed = c.works() || c.is_barrier();
-=======
-            let timed = c.works() || matches!(c, Cmd::Barriers { .. });
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             if timed && let Some((heap, next)) = &mut stamp {
                 // SAFETY: as above.
                 unsafe { list.EndQuery(*heap, D3D12_QUERY_TYPE_TIMESTAMP, **next) };
                 let category = match c {
-<<<<<<< HEAD
                     Cmd::Barriers { .. } | Cmd::Enhanced { .. } => "barriers",
-=======
-                    Cmd::Barriers { .. } => "barriers",
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                     Cmd::Dispatch { .. } if clamps.contains(&bound) => "argument clamps (ours)",
                     Cmd::Dispatch { .. } if compares.contains(&bound) => {
                         "hash and compare passes (ours)"
@@ -3589,10 +3238,7 @@ impl Player {
                     Cmd::Resolve { .. } | Cmd::ResolveRegion { .. } => "resolves",
                     _ => self.copy_kind(c),
                 };
-<<<<<<< HEAD
                 let category = if ours { of_ours(category) } else { category };
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 let runs = match c {
                     c if c.runs_shaders() => bound,
                     // Copies to textures by what they go to.
@@ -3800,10 +3446,7 @@ impl Player {
                         all.iter().filter_map(|b| self.barrier(b)).collect();
                     barriers(l, &all);
                 }
-<<<<<<< HEAD
                 Cmd::Enhanced { globals, buffers, textures } => self.enhanced(l, globals, buffers, textures),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 Cmd::Heaps { heaps } => {
                     let all: Vec<Option<ID3D12DescriptorHeap>> = heaps
                         .iter()
@@ -4023,7 +3666,6 @@ impl Player {
         }
     }
 
-<<<<<<< HEAD
     /// An enhanced `Barrier` call as recorded; barriers of resources that
     /// were not made are left out, and on a list that does not take them,
     /// all wait for everything (a full barrier of the legacy kind).
@@ -4118,8 +3760,6 @@ impl Player {
         }
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn barrier(&self, b: &Barrier) -> Option<D3D12_RESOURCE_BARRIER> {
         Some(match b {
             Barrier::Transition {
@@ -4173,7 +3813,6 @@ impl Player {
     fn send(&mut self, s: &Sends, o: &Options) -> Result<Vec<u64>> {
         let cast = |l: &ID3D12GraphicsCommandList| l.cast::<ID3D12CommandList>().map(Some);
         let mut submissions: Vec<Vec<Option<ID3D12CommandList>>> = Vec::new();
-<<<<<<< HEAD
         // What each list sent is, for `--wait-lists`.
         let mut names: Vec<String> = Vec::new();
         let mut place = 0;
@@ -4236,18 +3875,6 @@ impl Player {
                 if !all.is_empty() {
                     submissions.push(all);
                 }
-=======
-        for (delta, lists) in &s.steps {
-            if let Some(d) = delta {
-                submissions.push(vec![cast(&d.list)?]);
-            }
-            let mut all = Vec::new();
-            for l in lists {
-                all.push(cast(&l.list)?);
-            }
-            if !all.is_empty() {
-                submissions.push(all);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             }
         }
         if o.one_submit {
@@ -4262,7 +3889,6 @@ impl Player {
             }
             submissions = vec![all];
         }
-<<<<<<< HEAD
         // With the debug layer, lists it found wrong as they were made are
         // not sent: an invalid command can hang this card past recovery.
         // Shaders that read a texture in another state or layout than the
@@ -4299,8 +3925,6 @@ impl Player {
             bail!("the debug layer found errors in the lists made, so none was sent: {}", said.join("; "));
         }
         let mut sent = 0;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // SAFETY: closed lists whose last run has finished.
         unsafe {
             for all in &submissions {
@@ -4316,7 +3940,6 @@ impl Player {
                 }
                 for l in all {
                     self.worker.queue.ExecuteCommandLists(std::slice::from_ref(l));
-<<<<<<< HEAD
                     if let Err(e) = self.worker.idle() {
                         return Err(anyhow!(e).context(format!("the card was lost in {}{}", names.get(sent).map_or("a list", String::as_str), self.lost())));
                     }
@@ -4326,16 +3949,12 @@ impl Player {
                         bail!("the debug layer found errors sending {}, so the rest was not sent: {}", names.get(sent).map_or("a list", String::as_str), said.join("; "));
                     }
                     sent += 1;
-=======
-                    self.worker.idle()?;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 }
             }
             self.worker
                 .queue
                 .ExecuteCommandLists(&[cast(&s.resolve.1)?]);
         }
-<<<<<<< HEAD
         if let Err(e) = self.worker.idle() {
             return Err(anyhow!(e).context(format!("the card was lost running the frame{}", self.lost())));
         }
@@ -4345,11 +3964,6 @@ impl Player {
             let said = debug_messages(q);
             self.said.extend(said);
         }
-=======
-        self.worker
-            .idle()
-            .context("the card was lost running the frame")?;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         // SAFETY: the mapping of `count` resolved timestamps.
         Ok(unsafe { std::slice::from_raw_parts(s.data as *const u64, s.count as usize) }.to_vec())
     }
@@ -4372,17 +3986,12 @@ impl Player {
             ..Default::default()
         };
         self.set_merging(o.merge)?;
-<<<<<<< HEAD
         let clamps = if o.skip_clamps || o.join_clamps {
-=======
-        let clamps = if o.skip_clamps {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             self.clamp_results(&mut report)?
         } else {
             Vec::new()
         };
         let submits = self.edited(o, &mut report, &clamps);
-<<<<<<< HEAD
         let built = self.build(&submits, o)?;
         if o.join_quiet {
             // As `send` joins them.
@@ -4401,9 +4010,6 @@ impl Player {
             ));
         }
         Ok((built, report))
-=======
-        Ok((self.build(&submits, o)?, report))
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     /// One run of the frame, noted in the report; its timestamps.
@@ -4454,7 +4060,6 @@ impl Player {
             report.notes.extend(notes);
         }
         self.picture(o, &mut report)?;
-<<<<<<< HEAD
         if o.ambient.is_some() || o.reflect.is_some() {
             match self.ambient_found() {
                 Ok(Some(found)) => report.notes.push(format!("--ambient/--reflect: {found}")),
@@ -4464,9 +4069,6 @@ impl Player {
         }
         if let Some(q) = &self.info {
             report.notes.extend(std::mem::take(&mut self.said));
-=======
-        if let Some(q) = &self.info {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             report.notes.extend(debug_messages(q));
         }
         Ok(report)
@@ -4531,7 +4133,6 @@ impl Player {
                 (ms, n, name)
             })
             .collect();
-<<<<<<< HEAD
         // By list: its time, and of the last loop, its pipelines' shares.
         let lists: Vec<&Built> = built.steps.iter().flat_map(|(_, l)| l).collect();
         let mut by_list: Vec<(usize, f64, String)> = lists
@@ -4573,8 +4174,6 @@ impl Player {
         by_list.sort_by(|a, b| b.1.total_cmp(&a.1));
         by_list.truncate(o.top);
         report.lists = by_list;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     }
 
     /// The presented picture as it is now: dB against the recorded one,
@@ -4776,7 +4375,6 @@ fn alias() -> D3D12_RESOURCE_BARRIER {
     }
 }
 
-<<<<<<< HEAD
 /// The heap flags a heap or committed resource of the capture is made with
 /// again: without those a replay has no use for (sharing, display, not
 /// zeroed) and without `CREATE_NOT_RESIDENT`. The host layer makes its
@@ -4832,8 +4430,6 @@ unsafe fn master_copy(
     }
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 fn read_at(file: &File, mut to: &mut [u8], mut at: u64) -> std::io::Result<()> {
     while !to.is_empty() {
         let n = file.seek_read(to, at)?;
@@ -4879,17 +4475,7 @@ fn make_device(frame: &Frame, debug: bool, breadcrumbs: bool) -> Result<(ID3D12D
                 break;
             };
             let d = a.GetDesc1()?;
-<<<<<<< HEAD
             if (d.VendorId, d.DeviceId) == (frame.vendor, frame.device) {
-=======
-            // `VICTORY_REPLAY_VENDOR=<hex>`: the first adapter of that vendor instead of
-            // the one recorded on (1002: AMD, whose waves can be the console's 64 lanes).
-            let wanted = match std::env::var("VICTORY_REPLAY_VENDOR").ok().and_then(|v| u32::from_str_radix(v.trim(), 16).ok()) {
-                Some(vendor) => d.VendorId == vendor,
-                None => (d.VendorId, d.DeviceId) == (frame.vendor, frame.device),
-            };
-            if wanted {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
                 adapter = Some(a);
                 break;
             }
@@ -4949,7 +4535,6 @@ mod tests {
     use super::*;
 
     #[test]
-<<<<<<< HEAD
     fn programs_are_named() {
         let names = read_names("0873f80dd84a3c5c compute CS_RaytraceShadows_Mixed traces\nab mesh MS_Ped\n\nbad\n");
         assert_eq!(names["0873f80dd84a3c5c"], "CS_RaytraceShadows_Mixed (traces)");
@@ -4967,8 +4552,6 @@ mod tests {
     }
 
     #[test]
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     fn captures_are_found() {
         let dir = tempfile::tempdir().unwrap();
         assert!(find(dir.path()).is_err());
@@ -5009,8 +4592,4 @@ mod tests {
         };
         assert!(o.edited() && !o.plain().edited() && o.plain().buffers == Buffers::Card);
     }
-<<<<<<< HEAD
 }
-=======
-}
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66

@@ -13,11 +13,7 @@
 //! it as any texture.
 
 use std::collections::VecDeque;
-<<<<<<< HEAD
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
-=======
-use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering::Relaxed};
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use windows::Win32::Graphics::Direct3D12::*;
@@ -84,10 +80,6 @@ pub(crate) enum Taken {
 static QUEUE: (Mutex<VecDeque<Arc<Job>>>, Condvar) = (Mutex::new(VecDeque::new()), Condvar::new());
 /// Those on their way, by host copy ([`HostTexture::serial`]).
 static ON_THEIR_WAY: Mutex<Vec<(u64, Arc<Job>)>> = Mutex::new(Vec::new());
-<<<<<<< HEAD
-=======
-static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 static LANDED: Condvar = Condvar::new();
 static BYTES: AtomicU64 = AtomicU64::new(0);
 /// Since the start: uploads, bytes, microseconds from the asking until the
@@ -111,16 +103,10 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
         let way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
         return way.iter().find(|(serial, _)| *serial == copy.serial).map(|(_, job)| Taken::Known(job.clone()));
     }
-<<<<<<< HEAD
     // (`VICTORY_RESIDENCY=1`: less on its way with 32 GiB of RAM or less,
     // none while commit is short.)
     if !crate::residency::allow_staging_growth(false)
         || busy()
-=======
-    let most = if crate::residency::limited_host_ram() { 32 << 20 } else { MOST };
-    if !crate::residency::allow_staging_growth(false)
-        || BYTES.load(Relaxed) >= most
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         || copy.flags() & 0x7 != 0
         || copy.state.load(Relaxed) != 0
         || copy.grown.load(Relaxed)
@@ -128,11 +114,7 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
         || copy.holds.lock().unwrap_or_else(|e| e.into_inner()).is_some()
         || !crate::pool::fresh(&copy.texture)
         || super::host_wrote(resource as usize)
-<<<<<<< HEAD
         || crate::resource::alias_of(resource).is_some()
-=======
-        || crate::resource::is_aliased(resource)
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     {
         return turned_down();
     }
@@ -153,29 +135,17 @@ fn claim(resource: This, first: u32, there: u64) -> Option<Taken> {
     }
     let job = Arc::new(Job { staging, copy, asked: std::time::Instant::now(), then: Mutex::new(Some(Vec::new())) });
     BYTES.fetch_add(job.staging.read as u64, Relaxed);
-<<<<<<< HEAD
     ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner()).push((job.copy.serial, job.clone()));
-=======
-    {
-        let mut way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
-        way.push((job.copy.serial, job.clone()));
-        IN_FLIGHT.store(way.len(), std::sync::atomic::Ordering::Release);
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     Some(Taken::New(job))
 }
 
 /// Sends a job of [`take`] on its way.
 pub(crate) fn send(job: &Arc<Job>) {
-<<<<<<< HEAD
     *OUT.0.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     QUEUE.0.lock().unwrap_or_else(|e| e.into_inner()).push_back(job.clone());
     QUEUE.1.notify_one();
 }
 
-<<<<<<< HEAD
 /// Jobs sent and not finished yet, what waits for them called included.
 static OUT: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 
@@ -267,25 +237,6 @@ pub(crate) fn wait_idle(until: std::time::Instant) -> bool {
         out = OUT.1.wait_timeout(out, until - now).unwrap_or_else(|e| e.into_inner()).0;
     }
     true
-=======
-/// Waits until every upload currently on its way here has finished copying
-/// and run its completion callbacks (queuing slot flips into `FLIPS`).
-/// Returns how many jobs were waited for.
-pub(crate) fn drain() -> usize {
-    if IN_FLIGHT.load(std::sync::atomic::Ordering::Acquire) == 0 {
-        return 0;
-    }
-    let mut way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
-    let waiting = way.len();
-    let started = std::time::Instant::now();
-    while !way.is_empty() && started.elapsed().as_millis() < 2000 {
-        way = LANDED
-            .wait_timeout(way, std::time::Duration::from_millis(50))
-            .unwrap_or_else(|e| e.into_inner())
-            .0;
-    }
-    waiting
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// A list is about to record an upload into `copy`: one on its way here runs
@@ -355,11 +306,7 @@ impl Worker {
         }
     }
 
-<<<<<<< HEAD
     fn work(mut self) {
-=======
-    fn work(self) {
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         let mut value = 0;
         loop {
             let mut jobs = Vec::new();
@@ -377,7 +324,6 @@ impl Worker {
                 }
             }
             value += 1;
-<<<<<<< HEAD
             match self.copy(&jobs, value) {
                 Ok(()) => finish(jobs),
                 Err(e) => {
@@ -391,21 +337,6 @@ impl Worker {
     fn record_batch(&self, jobs: &[Arc<Job>]) -> windows::core::Result<ID3D12CommandList> {
         // SAFETY: this worker owns the allocator and list, and its previous
         // batch has completed.
-=======
-            if let Err(e) = self.copy(&jobs, value) {
-                tracing::warn!(error = %e, "uploads ahead did not run");
-            }
-            finish(jobs);
-        }
-    }
-
-    fn copy(&self, jobs: &[Arc<Job>], value: u64) -> windows::core::Result<()> {
-        for job in jobs {
-            job.staging.refresh();
-        }
-        // SAFETY: this worker's allocator and list, whose last submission has
-        // run; the jobs hold what the list names until after the wait.
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         unsafe {
             self.allocator.Reset()?;
             self.list.Reset(&self.allocator, None)?;
@@ -413,7 +344,6 @@ impl Worker {
                 job.record(&self.list);
             }
             self.list.Close()?;
-<<<<<<< HEAD
             self.list.cast()
         }
     }
@@ -439,18 +369,11 @@ impl Worker {
             // (Without an event: this waits.)
             self.fence.SetEventOnCompletion(value, windows::Win32::Foundation::HANDLE::default())?;
             verify_copy_fence(value, self.fence.GetCompletedValue())?;
-=======
-            self.queue.ExecuteCommandLists(&[Some(self.list.cast()?)]);
-            self.queue.Signal(&self.fence, value)?;
-            // (Without an event: this waits.)
-            self.fence.SetEventOnCompletion(value, windows::Win32::Foundation::HANDLE::default())?;
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
         }
         Ok(())
     }
 }
 
-<<<<<<< HEAD
 fn verify_copy_fence(expected: u64, completed: u64) -> windows::core::Result<()> {
     if completed == u64::MAX {
         return Err(windows::Win32::Graphics::Dxgi::DXGI_ERROR_DEVICE_REMOVED.into());
@@ -484,8 +407,6 @@ fn abort_jobs(jobs: Vec<Arc<Job>>) {
     OUT.1.notify_all();
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 impl Job {
     /// # Safety
     /// `list` is an open copy list, and the job lives until it has run.
@@ -518,7 +439,6 @@ fn finish(jobs: Vec<Arc<Job>>) {
         job.staging.uploaded.store(true, Relaxed);
         job.staging.dirty.store(false, Relaxed);
         job.staging.note_held();
-<<<<<<< HEAD
         job.staging.note_filled(&job.copy, 0);
         job.copy.ahead.store(DONE, Relaxed);
         BYTES.fetch_sub(job.staging.read as u64, Relaxed);
@@ -528,11 +448,6 @@ fn finish(jobs: Vec<Arc<Job>>) {
         way.retain(|(serial, _)| !jobs.iter().any(|job| job.copy.serial == *serial));
         LANDED.notify_all();
     }
-=======
-        job.copy.ahead.store(DONE, Relaxed);
-        BYTES.fetch_sub(job.staging.read as u64, Relaxed);
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     for job in &jobs {
         let us = job.asked.elapsed().as_micros() as u64;
         let n = STATS[0].fetch_add(1, Relaxed) + 1;
@@ -554,22 +469,10 @@ fn finish(jobs: Vec<Arc<Job>>) {
             f();
         }
     }
-<<<<<<< HEAD
     crate::descriptor::host::flip_now();
     let mut out = OUT.0.lock().unwrap_or_else(|e| e.into_inner());
     *out = out.saturating_sub(jobs.len() as u64);
     OUT.1.notify_all();
-=======
-    // Remove from `ON_THEIR_WAY` only after `job.then` callbacks have queued
-    // their `FLIPS` entries so `drain()` observes every flip ready to apply.
-    {
-        let mut way = ON_THEIR_WAY.lock().unwrap_or_else(|e| e.into_inner());
-        way.retain(|(serial, _)| !jobs.iter().any(|job| job.copy.serial == *serial));
-        IN_FLIGHT.store(way.len(), std::sync::atomic::Ordering::Release);
-        LANDED.notify_all();
-    }
-    crate::descriptor::host::flip_now();
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }
 
 /// Whether `resource`'s host copy was filled here: no list still brings what
@@ -587,7 +490,6 @@ pub(crate) fn fresh() -> AtomicU8 {
 mod tests {
     use super::*;
 
-<<<<<<< HEAD
     #[test]
     fn only_a_completed_copy_fence_can_publish_textures() {
         assert!(verify_copy_fence(17, 16).is_err());
@@ -604,8 +506,6 @@ mod tests {
         assert_eq!(land_left(0, 7, 6, 0), 0);
     }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     /// The texels of a placed texture arrive by the copy queue, all levels of
     /// them, and what waits for them is called then; a second asking finds the
     /// first on its way, and a later one is the list's.
@@ -685,34 +585,4 @@ mod tests {
             back.Unmap(0, None);
         }
     }
-<<<<<<< HEAD
-=======
-
-    #[test]
-    fn drain_waits_until_then_callbacks_have_run() {
-        use std::sync::atomic::AtomicBool;
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
-        let Some(_host) = crate::host::host() else { return };
-        let desc = [3u32, 0, 0, 0, 128, 0, 128, 0x8_0001, 98, 1, 0, 0x105, 0, 0];
-        let whole = crate::resource::placed_bytes(&desc).unwrap() as usize;
-        // SAFETY: memory of our own that stays for the test.
-        let at = unsafe { VirtualAlloc(std::ptr::null(), whole, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) }.cast::<u8>();
-        // SAFETY: as above.
-        unsafe { std::ptr::write_bytes(at, 0x5a, whole) };
-        let texture = crate::resource::texture_at(at as u64, &desc).unwrap();
-        crate::resource::want_level(texture, 0);
-        let copy = crate::resource::host_copy(texture).unwrap();
-        if !crate::pool::fresh(&copy.texture) {
-            return;
-        }
-        let Some(Taken::New(job)) = claim(texture, 0, u64::MAX) else { panic!("not taken") };
-        let ran = Arc::new(AtomicBool::new(false));
-        let flag = ran.clone();
-        job.then(move || flag.store(true, std::sync::atomic::Ordering::Release));
-        send(&job);
-        assert!(drain() >= 1);
-        assert!(ran.load(std::sync::atomic::Ordering::Acquire), "job.then callback must run before drain() returns");
-        assert_eq!(drain(), 0);
-    }
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 }

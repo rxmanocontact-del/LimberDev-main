@@ -448,16 +448,12 @@ pub extern "system" fn sendto(
     if !to.is_null() && !stream(s) && !reachable("network datagram blocked", to, to_len) {
         return SOCKET_ERROR;
     }
-<<<<<<< HEAD
     super::xmem::before_kernel_read(buf as usize, len.max(0) as usize);
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
     host!("ws2_32.dll", "sendto": extern "system" fn(Socket, *const u8, i32, i32, *const u8, i32) -> i32)(
         s, buf, len, flags, to, to_len,
     )
 }
 
-<<<<<<< HEAD
 // Sends and receives on sockets `connect` and `bind` vetted: the kernel reads
 // and writes the title's buffer, which streamed pages of it have to be mapped
 // for (`xmem::soft`); nothing else is different from the host's.
@@ -481,8 +477,6 @@ pub extern "system" fn recvfrom(s: Socket, buf: *mut u8, len: i32, flags: i32, f
     )
 }
 
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
 pub extern "system" fn WSASendTo(
     s: Socket,
     buffers: *const c_void,
@@ -882,12 +876,9 @@ pub(crate) fn module() -> HleModule {
             hle_export!(WSAJoinLeaf),
             hle_export!(WSAIoctl),
             hle_export!(sendto),
-<<<<<<< HEAD
             hle_export!(send),
             hle_export!(recv),
             hle_export!(recvfrom),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             hle_export!(WSASendTo),
             hle_export!(WSASendMsg),
             hle_export!(bind),
@@ -913,12 +904,9 @@ pub(crate) fn module() -> HleModule {
             hle_export!(WinHttpGetProxySettingsEx),
             ordinal("#2", bind as *const () as usize),
             ordinal("#4", connect as *const () as usize),
-<<<<<<< HEAD
             ordinal("#16", recv as *const () as usize),
             ordinal("#17", recvfrom as *const () as usize),
             ordinal("#19", send as *const () as usize),
-=======
->>>>>>> 01879479d1053ef0b4979eb2f508dffca56b7b66
             ordinal("#20", sendto as *const () as usize),
             ordinal("#51", gethostbyaddr as *const () as usize),
             ordinal("#52", gethostbyname as *const () as usize),
