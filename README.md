@@ -1,60 +1,137 @@
 # LimberDev
 
-[![CI](https://github.com/rxmanocontact-del/LimberDev-main/actions/workflows/ci.yml/badge.svg)](https://github.com/rxmanocontact-del/LimberDev-main/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/rxmanocontact-del/LimberDev-main?label=latest%20release)](https://github.com/rxmanocontact-del/LimberDev-main/releases/latest)
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+LimberDev is a community compatibility project and desktop launcher for running a user-provided Xbox Series version of the title on Windows. It combines a native runtime, graphics options, controller tools, and setup helpers in one portable folder.
 
-LimberDev is a community-built compatibility layer for running a user-supplied Xbox Series version of the title on PC. It includes graphics and input enhancements, profile launchers, and tools for preparing shaders and diagnosing startup problems.
+You must provide your own game files. This project does not include game code, assets, saves, proprietary SDK files, or shader caches. LimberDev is independent of the game's publisher and is not endorsed by it.
 
-Bring your own game files. This repository and its release packages do not contain game code, assets, saves, or proprietary SDK files. LimberDev is an independent project and is not endorsed by the game's publisher.
+## What LimberDev includes
 
-## Get started
+- A Windows x64 runtime and graphical launcher.
+- NVIDIA-focused graphics options, with experimental support for selected AMD GPUs.
+- DLSS, FSR, and XeSS options where supported by the installed hardware and runtime components.
+- Controller configuration, native keyboard and mouse support, and an in-game settings menu.
+- An optional performance overlay, ultrawide display support, and shader preparation tools.
+- Runtime setup and repair helpers in the launcher.
 
-1. Open [Releases](https://github.com/rxmanocontact-del/LimberDev-main/releases) and choose a package for your platform and graphics card. Start with the **FULL** package for a new installation; an **UPDATE** package is for an existing LimberDev folder.
-2. Extract the package so the `Larp` directory and its contents stay together. Do not extract only the runtime executable.
-3. Run `configure.cmd` and select your own game folder when prompted.
-4. Choose `series-s.cmd` for the Series S profile or `series-x.cmd` for Series X, then launch the game.
-5. On the first run, allow shader preparation to finish before using input. It can take several minutes and uses system memory.
+Linux use through Wine or Proton is experimental. See the [Linux guide](linux/README.md) before trying it.
 
-For laptops, set `Larp\bin\LimberDev.exe` to **High performance** in Windows **Settings → System → Display → Graphics**. NVIDIA users can review the `nv-profile` setup in the [quick-start guide](docs/setup-and-quickstart.md).
+## System requirements
 
-### Choose a release
+- Windows 10 or Windows 11, 64-bit.
+- An x86-64-v3 processor with AVX2.
+- A Direct3D 12 graphics card and driver with enhanced barriers, Shader Model 6.6, Resource Binding Tier 3, and 32-lane wave support. Hardware ray tracing also requires DXR.
+- Microsoft Edge WebView2 Runtime for the graphical launcher.
+- The Microsoft Direct3D 12 Agility SDK and optional upscaler or controller runtimes for the features you use. Install these from the launcher's **Runtimes** page.
 
-| Build | Intended use |
+NVIDIA GeForce RTX is the primary tested configuration. AMD Radeon RDNA 2 and newer support is experimental; Intel graphics are not verified. Results vary by GPU, driver, game build, and graphics profile.
+
+## Download and install
+
+1. Open the [LimberDev releases](https://github.com/rxmanocontact-del/LimberDev-main/releases) and choose the full package for your platform. A full package contains the runtime, launcher, replacement shaders, and supporting files.
+2. Extract the package to a writable folder outside the game directory, for example `C:\Games\LimberDev`.
+3. Keep the files together. The launcher and runtime need the accompanying shader and support folders.
+4. Start `LimberDevLauncher.exe`.
+5. On **Play**, select the folder containing your own game installation. Open **Runtimes** and install the recommended components for your GPU and selected features.
+6. Use **Check setup** on the **System** page if the launcher reports a missing dependency. Use **Repair** for runtime files that fail verification.
+7. Choose a graphics profile, then select **Play**.
+
+If Windows reports that WebView2 is missing, install or repair the Evergreen WebView2 Runtime and reopen the launcher.
+
+## Portable folder layout
+
+Keep the full extracted folder together. A typical Windows installation looks like this:
+
+```text
+LimberDev/
+├── LimberDev.exe
+├── LimberDevLauncher.exe
+├── shader-replace/
+├── scripts/
+├── licenses/
+└── other files from the full package
+```
+
+Do not distribute a single executable as a substitute for the full package. Other users will not inherit your local game path or settings; each person selects their own game folder on first launch.
+
+## First launch and common settings
+
+- The launcher follows the Windows display language by default. Change it under **Settings → Game & Paths → Launcher Language**.
+- Graphics choices are on **Play** and save automatically. Controller bindings are under **Settings → Controls**.
+- Use **Settings → Game & Paths → Skip Intro Movies** to control whether the opening videos play.
+- If a PlayStation controller is not detected, install SDL3 under **Runtimes**, select **SDL** for PlayStation input, and restart the game.
+- If the pointer remains visible during controller play, try `LARP_HIDE_PAD_CURSOR=1`.
+- On a laptop with both integrated and dedicated graphics, set `LimberDev.exe` to **High performance** in Windows **Settings → System → Display → Graphics**.
+
+The runtime and launcher can use folders beside the program for a portable setup. Run `LimberDev.exe config` to see the active data and cache paths. You can set `LARP_DATA_DIR` or `LARP_CACHE_DIR` to choose other locations.
+
+## Graphics and performance options
+
+LimberDev supports several rendering paths, depending on the game profile, GPU, driver, and installed runtimes:
+
+- DLSS, FidelityFX Super Resolution, and Intel XeSS upscaling.
+- Frame generation options provided by supported graphics runtimes.
+- Hardware ray tracing where supported by the selected profile and graphics card.
+- A performance panel toggled in-game with **F9** and configurable from **Graphics** or **F10 → Picture**.
+- Shader preparation to reduce pauses while the game builds pipelines. The first run can take longer and may use substantial memory.
+- Ultrawide and custom display resolutions through the launcher's **Graphics** page.
+
+Start with a conservative graphics profile, then change one option at a time. If you see missing objects, flicker, or crashes, restore the recommended settings for your GPU and check the launcher log.
+
+## Keyboard and mouse
+
+The runtime includes native keyboard and mouse controls. The default bindings cover common on-foot and vehicle actions; edit them in the launcher's **Settings → Controls** page. The in-game **F10 → Controls** menu can also change supported bindings while playing.
+
+Useful in-game keys include:
+
+| Key | Action |
 | --- | --- |
-| **Stable for Windows/NVIDIA** | Recommended starting point for supported NVIDIA cards. |
-| **AMD test build** | Experimental Windows build for AMD Radeon hardware. |
-| **Linux/Proton build** | Experimental use with Wine or Proton. |
+| **F5** | Toggle the supported on-foot mode |
+| **F6** | Lock or release the mouse cursor |
+| **F7** | Switch camera mode on supported game builds |
+| **F9** | Show or hide the performance panel |
+| **F10** | Open in-game settings and controls |
+| **Alt+Enter** | Toggle borderless fullscreen |
 
-Release names and channel details change over time. Check the [release guide](docs/releases.md) before downloading. Do not mix files from different channels.
+Bindings are configurable and may differ if you have changed your control settings.
 
-## What LimberDev offers
+## Mods and saves
 
-- Series S and Series X launch profiles.
-- DLSS, FSR, and XeSS options when supported by the GPU and installed components.
-- Frame generation support for compatible graphics hardware and software.
-- Keyboard, mouse, and controller input features, including DualSense support.
-- Optional ultrawide resolutions and an in-game performance overlay.
-- Shader and pipeline preparation tools, plus utilities for collecting diagnostic logs.
+The launcher provides a **Mods** page for managing compatible native mods. Only install files from sources you trust: native mods can access files and run code on your computer. Close the game before enabling or disabling mods.
 
-Feature availability depends on the game build, GPU, driver, and release channel. See the [controls guide](docs/controls-and-input.md), [frame-generation guide](docs/frame-generation.md), and [recommended settings](docs/recommended-settings.md) for details.
+Save import tools preserve existing saves by backing them up before an import. Keep your own backups before moving installations or changing game folders.
 
-## Troubleshooting and help
+## Command line
 
-- Start with [Common Issues and Quick Fixes](docs/troubleshooting-and-crashes.md).
-- Check the [FAQ](docs/faq.md) for setup, performance, input, and save questions.
-- Read about supported settings and environment options in the [configuration reference](docs/environment-variables.md).
-- For Linux/Proton setup, use the [Linux guide](docs/linux.md).
-- To report a bug, open a [GitHub Issue](https://github.com/rxmanocontact-del/LimberDev-main/issues) and include your GPU, driver, CPU, memory, selected profile, and a diagnostic log archive. Remove personal information before attaching files.
+Open PowerShell in the extracted LimberDev folder. The launcher is optional when using the runtime directly. For example, install selected runtime components and start the game with the Series S profile:
+
+```powershell
+.\scripts\get-runtimes.ps1 -Components D3D12,DLSS,Streamline,FSR,SDL3
+.\LimberDev.exe run 'F:\Games\YourGame\game_scarlett_master.exe' --execute --console series-s
+```
+
+To inspect the active paths:
+
+```powershell
+.\LimberDev.exe config
+```
+
+The runtime downloader verifies pinned SHA-256 digests and stores the relevant license terms beside downloaded components. Omit optional components you do not need.
+
+## Troubleshooting
+
+- **The launcher cannot find the game:** select the folder containing the game's main executable and data files, not the LimberDev folder.
+- **A runtime file is missing or damaged:** open **Runtimes** and use **Repair**.
+- **The game closes during startup:** check `launcher.log`, confirm the selected GPU and graphics profile, and ensure the full package was extracted with its folders intact.
+- **Long pauses on the first run:** shader translation and pipeline preparation can take time. Keep the shader cache when updating.
+- **An update behaves unexpectedly:** use a full package that matches your platform and release channel; keep a copy of custom settings and mods.
+- **Need more detail?** Read the [Linux guide](linux/README.md), the documentation in `docs/`, and the release notes in `CHANGELOG.md`.
 
 ## Build from source
 
-The repository contains the runtime, shader code, tools, and build configuration. Install the toolchain described in [`rust-toolchain.toml`](rust-toolchain.toml), then follow the build notes in the repository documentation. A source build does not include game files; use your own installation when running it.
+The repository includes the runtime, launcher, shader sources, and build scripts. Install the toolchains listed in the repository's Rust and launcher configuration files, then follow the build instructions in [`scripts/build-release.ps1`](scripts/build-release.ps1) and [`scripts/check.ps1`](scripts/check.ps1). Builds do not contain game files; supply your own game installation when running the program.
 
-## Project history and license
+## License and acknowledgements
 
-LimberDev develops an open-source compatibility layer from work by the wider community. Existing copyright notices and third-party acknowledgements remain with the relevant source files and licenses.
+LimberDev is distributed under **GPL-3.0-or-later**. See [`LICENSE`](LICENSE) and the license files in the repository for the complete terms and third-party notices. When distributing a compiled version, provide access to the corresponding source and preserve all notices required by those licenses.
 
-The project is licensed under **GPL-3.0-or-later**. Read [`LICENSE`](LICENSE) before modifying or redistributing the source or compiled packages. When sharing a compiled version, provide the corresponding source and preserve all required notices.
-
-Questions and setup help are welcome in [GitHub Discussions](https://github.com/rxmanocontact-del/LimberDev-main/discussions). Use Issues for reproducible bugs and feature requests.
+The project builds on work from the open-source compatibility-layer community and includes third-party components and contributions. Their notices remain with the source and license files. Names and product marks belong to their respective owners.
