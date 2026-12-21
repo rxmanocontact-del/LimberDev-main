@@ -1,6 +1,6 @@
 # LimberDev
 
-LimberDev is a community compatibility project and desktop launcher for running a user-provided Xbox Series version of the title on Windows. It combines a native runtime, graphics options, controller tools, and setup helpers in one portable folder.
+LimberDev a community compatibility project and desktop launcher for running a user-provided Xbox Series version of the title on Windows. It combines a native runtime, graphics options, controller tools, and setup helpers in one portable folder.
 
 You must provide your own game files. This project does not include game code, assets, saves, proprietary SDK files, or shader caches. LimberDev is independent of the game's publisher and is not endorsed by it.
 
