@@ -250,6 +250,9 @@ enum Console {
 fn main() -> Result<()> {
     #[cfg(windows)]
     tune_allocator();
+    // Before anything loads `d3d12.dll`: picks the Agility runtime or
+    // Windows' own when the local D3D12Core.dll is missing or mismatched.
+    agility::choose();
     larp_core::logging::init();
     // The baseline launcher inspects this marker before starting a v3 binary
     // on older CPUs. Leave custom builds targeting a lower baseline alone.
