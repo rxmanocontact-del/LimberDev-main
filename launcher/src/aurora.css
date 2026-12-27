@@ -1,0 +1,86 @@
+/* Alpine night artwork and its slow, low-cost motion. */
+.aurora-scene {
+  background: #0a142b;
+  overflow: hidden;
+}
+.aurora-scene::after {
+  height: 38%;
+  background: linear-gradient(transparent, #09162bd9);
+}
+.aurora-scene .ld-aurora {
+  transform-origin: center;
+  animation: ld-aurora-drift 24s ease-in-out infinite alternate;
+}
+.aurora-scene .ld-stars {
+  animation: ld-star-shimmer 7s ease-in-out infinite alternate;
+}
+.aurora-scene .ld-reflections {
+  transform-origin: center;
+  animation: ld-water-shimmer 5s ease-in-out infinite alternate;
+}
+@keyframes ld-aurora-drift {
+  from { transform: translateX(-20px); opacity: .72; }
+  to { transform: translateX(30px); opacity: 1; }
+}
+@keyframes ld-star-shimmer {
+  from { opacity: .65; }
+  to { opacity: 1; }
+}
+@keyframes ld-water-shimmer {
+  from { transform: translateX(-5px); opacity: .62; }
+  to { transform: translateX(7px); opacity: 1; }
+}
+#app-frame[data-home='true'] .top {
+  background: linear-gradient(180deg, #0a142b, #10243d);
+  color: #f0fffa;
+}
+.aurora-scene ~ .home-status {
+  color: #f0fffa;
+  text-shadow: 0 2px 18px #07172b;
+}
+.music-control {
+  position: relative;
+  flex: none;
+}
+.music-control summary {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 50%;
+  background: #152a40;
+  color: #baf7e6;
+}
+.music-control summary::-webkit-details-marker { display: none; }
+.music-control summary svg { width: 21px; height: 21px; }
+.music-control[open] summary { outline: 2px solid #72dfc5; }
+.music-panel {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  top: 48px;
+  width: 190px;
+  padding: 14px;
+  border: 1px solid #3e6973;
+  border-radius: 14px;
+  background: #10243b;
+  color: #f0fffa;
+  box-shadow: 0 8px 24px #07142688;
+  font-size: 14px;
+}
+.music-panel label { display: grid; gap: 8px; }
+.music-panel input { width: 100%; accent-color: #72dfc5; }
+.music-panel button {
+  margin-top: 10px;
+  color: #baf7e6;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .aurora-scene .ld-aurora,
+  .aurora-scene .ld-stars,
+  .aurora-scene .ld-reflections { animation: none; }
+}

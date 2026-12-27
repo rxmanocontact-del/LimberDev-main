@@ -55,7 +55,7 @@ impl Environment {
             .unwrap_or_else(|| home.join(default)))
     }
     pub(super) fn data(&self) -> Result<PathBuf> {
-        Ok(self.xdg("XDG_DATA_HOME", ".local/share")?.join("vodka"))
+        Ok(self.xdg("XDG_DATA_HOME", ".local/share")?.join("LimberDev"))
     }
     pub(super) fn expand(&self, p: &Path) -> Result<PathBuf> {
         let p = if let Ok(rel) = p.strip_prefix("~") {
@@ -147,7 +147,7 @@ impl Environment {
             p.cache_dir = self
                 .path("LARP_LINUX_CACHE")
                 .or_else(|| self.path("LARP_CACHE_DIR"))
-                .unwrap_or(self.xdg("XDG_CACHE_HOME", ".cache")?.join("vodka"));
+                .unwrap_or(self.xdg("XDG_CACHE_HOME", ".cache")?.join("LimberDev"));
         }
         p.data_dir = self.resolved(&p.data_dir)?;
         p.cache_dir = self.resolved(&p.cache_dir)?;
@@ -158,19 +158,48 @@ impl Environment {
 pub(crate) fn base_dir(launcher: &Path, _: impl FnOnce() -> Result<PathBuf>) -> Result<PathBuf> {
     let default = Environment::capture()
         .xdg("XDG_CONFIG_HOME", ".config")?
-        .join("vodka");
+        .join("LimberDev");
     Ok(launcher
         .parent()
         .filter(|dir| crate::portable_directory(dir))
         .map(Path::to_owned)
         .unwrap_or(default))
 }
+/// Not on a mounted network share, which can block without end when its
+/// server is gone.
+pub(crate) fn fixed_drive(path: &Path) -> bool {
+    // Without the list nobody can tell.
+    let Ok(mounts) = std::fs::read_to_string("/proc/self/mounts") else {
+        return false;
+    };
+    // Desktops mount removable drives here.
+    let removable = ["/media", "/run/media"].iter().any(|dir| path.starts_with(dir));
+    path.is_absolute() && !removable && !on_share(&mounts, path)
+}
+
+fn on_share(mounts: &str, path: &Path) -> bool {
+    const SHARES: [&str; 11] = [
+        "nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "afs", "ceph", "autofs", "fuse.sshfs", "fuse.rclone",
+    ];
+    mounts
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split(' ').skip(1);
+            let point = fields.next()?.replace("\\040", " ");
+            Some((point, fields.next()?))
+        })
+        // The deepest mount holds the path, the later of two on one point.
+        .filter(|(point, _)| path.starts_with(point))
+        .max_by_key(|(point, _)| point.len())
+        .is_some_and(|(_, kind)| SHARES.contains(&kind))
+}
+
 pub(crate) fn save_candidates() -> Vec<(PathBuf, String)> {
     let env = Environment::capture();
     [
         env.data().map(|d| d.join("data")),
         env.xdg("XDG_CONFIG_HOME", ".config")
-            .map(|d| d.join("app.skuza.vodka/data")),
+            .map(|d| d.join("app.skuza.LimberDev/data")),
         env.xdg("XDG_DATA_HOME", ".local/share")
             .map(|d| d.join("larp/data")),
     ]
@@ -201,7 +230,7 @@ pub(crate) fn for_storage(config: &Config) -> Config {
 pub(crate) fn initial(_: &Path) -> Config {
     let env = Environment::capture();
     let mut c = Config::default();
-    if env.value("VODKA_RUNNER") == Some(OsStr::new("wine")) {
+    if env.value("LimberDev_RUNNER") == Some(OsStr::new("wine")) {
         c.linux.runner = super::Runner::Wine;
     }
     let _ = env.populate(&mut c);
@@ -221,7 +250,7 @@ impl Install {
     pub(crate) fn resolve(env: &Environment, pack: &Path) -> Result<Self> {
         let exe = env::current_exe()?;
         let dev = cfg!(debug_assertions)
-            .then(|| env.path("VODKA_DEV_ROOT"))
+            .then(|| env.path("LimberDev_DEV_ROOT"))
             .flatten();
         let root = dev
             .as_deref()
@@ -240,7 +269,7 @@ impl Install {
             );
         }
         ensure!(
-            dev || root.join("vodka.exe").is_file(),
+            dev || root.join("LimberDev.exe").is_file(),
             "Extract the complete Linux package beside the launcher"
         );
         let mut install = Self {
@@ -264,7 +293,7 @@ impl Install {
         ensure!(
             paths.next().is_none()
                 && install.core.canonicalize()? == install.core
-                && (dev || install.core == root.join("vodka.exe")),
+                && (dev || install.core == root.join("LimberDev.exe")),
             "The runtime is outside this installation"
         );
         if !dev && pack.as_os_str().is_empty() && env.value("LARP_SHADER_REPLACE").is_none() {
@@ -282,9 +311,9 @@ impl Install {
             .current_dir(&self.scripts)
             .stdin(Stdio::null())
             .arg(self.scripts.join(name))
-            .env_remove("VODKA_EXPECTED_CORE");
+            .env_remove("LimberDev_EXPECTED_CORE");
         if !self.core.as_os_str().is_empty() {
-            cmd.env("VODKA_EXPECTED_CORE", &self.core);
+            cmd.env("LimberDev_EXPECTED_CORE", &self.core);
         }
         cmd
     }
@@ -315,6 +344,20 @@ fn locale(vars: impl Iterator<Item = String>) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
+    fn the_deepest_mount_decides_whether_a_path_is_on_a_share() {
+        let mounts = "/dev/sda1 / ext4 rw 0 0\nnas:/a /mnt/my\\040nas nfs4 rw 0 0\n/dev/sdb1 /mnt/my\\040nas/disk btrfs rw 0 0\n";
+        for (path, share) in [
+            ("/home/player", false),
+            ("/mnt", false),
+            ("/mnt/my nas/data", true),
+            ("/mnt/my nas/disk/data", false),
+            ("/mnt/my nasty", false),
+        ] {
+            assert_eq!(on_share(mounts, Path::new(path)), share, "{path}");
+        }
+        assert!(!fixed_drive(Path::new("relative")));
+    }
+    #[test]
     fn locale_stops_at_the_first_nonempty_category() {
         assert_eq!(
             locale(["", "C.UTF-8", "fr_FR"].map(String::from).into_iter()),
@@ -340,6 +383,124 @@ mod tests {
         assert!(Install::at(&env, r, Path::new(""), true).is_err());
         assert!(!scripts.join("executed").exists());
     }
+
+    #[test]
+    fn expand_and_xdg_respect_home_and_reject_invalid_paths() {
+        let env = Environment(
+            [
+                ("HOME".into(), "/home/tester".into()),
+                ("XDG_DATA_HOME".into(), "/custom/data".into()),
+                ("XDG_CACHE_HOME".into(), "relative/cache".into()),
+            ]
+            .into(),
+        );
+        assert_eq!(
+            env.expand(Path::new("~")).unwrap(),
+            Path::new("/home/tester")
+        );
+        assert_eq!(
+            env.expand(Path::new("~/games")).unwrap(),
+            Path::new("/home/tester/games")
+        );
+        assert_eq!(
+            env.xdg("XDG_DATA_HOME", ".local/share").unwrap(),
+            Path::new("/custom/data")
+        );
+        assert_eq!(
+            env.xdg("XDG_CACHE_HOME", ".cache").unwrap(),
+            Path::new("/home/tester/.cache")
+        );
+        assert_eq!(env.data().unwrap(), Path::new("/custom/data/LimberDev"));
+        for bad in [
+            "relative/path",
+            "~/bad:dir",
+            "/games/a:b",
+            r"/games/a\b",
+            "/games/a\nb",
+            "/games/a\rb",
+        ] {
+            let err = env.expand(Path::new(bad)).unwrap_err().to_string();
+            assert!(
+                err.contains("Use an absolute Linux path without colons, backslashes or newlines"),
+                "{bad}: {err}"
+            );
+        }
+
+        for bad_home in [
+            Environment(BTreeMap::new()),
+            Environment([("HOME".into(), "relative/home".into())].into()),
+        ] {
+            let err = bad_home.home().unwrap_err().to_string();
+            assert!(err.contains("Set HOME to an absolute Linux path"), "{err}");
+        }
+    }
+
+    #[test]
+    fn game_accepts_exe_folder_and_parent_game_subfolder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let game_dir = root.join("game");
+        std::fs::create_dir(&game_dir).unwrap();
+        let exe = game_dir.join(GAME_EXE);
+        std::fs::write(&exe, b"").unwrap();
+        let upper = root.join("CUSTOM.EXE");
+        std::fs::write(&upper, b"").unwrap();
+        let not_exe = root.join("notes.txt");
+        std::fs::write(&not_exe, b"").unwrap();
+
+        let env = Environment([("HOME".into(), root.as_os_str().to_owned())].into());
+        let expected = env.resolved(&exe).unwrap();
+        assert_eq!(env.game(&exe).unwrap(), expected);
+        assert_eq!(env.game(&game_dir).unwrap(), expected);
+        assert_eq!(env.game(root).unwrap(), expected);
+        assert_eq!(env.game(&upper).unwrap(), env.resolved(&upper).unwrap());
+
+        for bad in [&not_exe, &root.join("missing.exe")] {
+            let err = env.game(bad).unwrap_err().to_string();
+            assert!(
+                err.contains("Choose the game executable or its folder"),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn check_path_validates_wine_proton_fsr_and_empty_values() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let wine_bin = root.join("wine");
+        std::fs::write(&wine_bin, b"").unwrap();
+        let proton_dir = root.join("GE-Proton");
+        std::fs::create_dir(&proton_dir).unwrap();
+        let fsr_dir = root.join("fsr");
+        std::fs::create_dir(&fsr_dir).unwrap();
+
+        for key in ["wine", "proton", "fsr", "protonPrefix", "winePrefix"] {
+            check_path(key, Path::new("")).unwrap();
+        }
+        let err = check_path("larpExe", Path::new(""))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Check the LimberDev core"), "{err}");
+
+        check_path("wine", &wine_bin).unwrap();
+        let err = check_path("wine", &fsr_dir).unwrap_err().to_string();
+        assert!(err.contains("Select the Wine executable"), "{err}");
+
+        let err = check_path("proton", &proton_dir).unwrap_err().to_string();
+        assert!(err.contains("Choose a Proton installation"), "{err}");
+        std::fs::write(proton_dir.join("proton"), b"").unwrap();
+        check_path("proton", &proton_dir).unwrap();
+
+        check_path("fsr", &fsr_dir).unwrap();
+        let err = check_path("fsr", &wine_bin).unwrap_err().to_string();
+        assert!(err.contains("Choose the FSR runtime folder"), "{err}");
+
+        for key in ["protonPrefix", "winePrefix"] {
+            check_path(key, &fsr_dir).unwrap();
+            assert!(check_path(key, &wine_bin).is_err(), "{key}");
+        }
+    }
 }
 
 pub(crate) fn shader_dir(root: &Path) -> Option<PathBuf> {
@@ -358,7 +519,10 @@ pub(crate) fn check_path(key: &str, path: &Path) -> Result<()> {
             env.game(path)?;
         }
         "larpExe" => {
-            ensure!(!path.as_os_str().is_empty(), "Check the VODKA core in Settings → Folders.");
+            ensure!(
+                !path.as_os_str().is_empty(),
+                "Check the LimberDev core in Settings → Launcher → Folders."
+            );
             super::validate_runtime(path)?;
         }
         "proton" | "wine" | "protonPrefix" | "winePrefix" | "fsr" => {

@@ -76,6 +76,28 @@ pub(crate) fn note(copy: &Arc<Shadow>) {
     }
 }
 
+#[derive(Default)]
+struct Calm {
+    last: u64,
+    streak: u64,
+}
+
+impl Calm {
+    fn room(&mut self, frame: u64, pressure: u32, room: u64) -> u64 {
+        if pressure != 0 || room == 0 {
+            self.streak = 0;
+        } else if self.last != frame {
+            self.streak = if self.last.checked_add(1) == Some(frame) {
+                self.streak.saturating_add(1)
+            } else {
+                1
+            };
+        }
+        self.last = frame;
+        if self.streak >= 60 { room } else { 0 }
+    }
+}
+
 /// Called under the submission lock before planning any new flight.
 pub(crate) fn mover() {
     if !enabled() {
@@ -87,6 +109,11 @@ pub(crate) fn mover() {
         return;
     }
 
+    // Sample even without candidates, once per frame. Still prune expired
+    // spills during pressure so their weak references drain.
+    static CALM: Mutex<Calm> = Mutex::new(Calm { last: 0, streak: 0 });
+    let headroom = CALM.lock().unwrap_or_else(|e| e.into_inner())
+        .room(frame, super::pressure_level(), super::placement_room());
     let candidates: Vec<_> = {
         let mut spills = SPILLS.lock().unwrap_or_else(|e| e.into_inner());
         let mut candidates = Vec::new();
@@ -107,7 +134,6 @@ pub(crate) fn mover() {
         return;
     }
 
-    let headroom = super::placement_room();
     let mut room = headroom.min(PER_FRAME);
     let mut moved = 0;
     for copy in candidates {
@@ -366,6 +392,25 @@ pub(super) mod pressure_log {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn promotion_requires_consecutive_calm_frames() {
+        let mut calm = Calm::default();
+        for frame in 1..60 {
+            assert_eq!(calm.room(frame, 0, 50), 0);
+            assert_eq!(calm.room(frame, 0, 50), 0);
+        }
+        assert_eq!(calm.room(60, 0, 50), 50);
+        assert_eq!(calm.room(61, 1, 50), 0);
+        assert_eq!(calm.room(62, 0, 50), 0);
+        assert_eq!(calm.room(63, 0, 0), 0);
+        assert_eq!(calm.streak, 0);
+        for frame in 64..123 {
+            assert_eq!(calm.room(frame, 0, 50), 0);
+        }
+        assert_eq!(calm.room(124, 0, 50), 0);
+        assert_eq!(calm.streak, 1);
+    }
 
     #[test]
     fn only_recent_read_only_bindings_are_candidates() {

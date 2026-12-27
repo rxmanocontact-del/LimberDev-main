@@ -1,5 +1,6 @@
 import { backendText } from './backend-text'
 import { icons } from './controls'
+import { closeDropdown, dropdownTarget, syncDropdowns } from './dropdown'
 import { setNotice } from './feedback'
 import { t } from './i18n'
 import { flushPendingWrites } from './pages/settings'
@@ -10,7 +11,7 @@ import { esc } from './ui'
 import { views } from './views'
 import { invoke } from '@tauri-apps/api/core'
 
-const laterKey = 'vodka.updateLater'
+const laterKey = 'LimberDev.updateLater'
 
 function dismissUpdate(): void {
   const version = state.updateInfo?.latestVersion
@@ -18,11 +19,11 @@ function dismissUpdate(): void {
   state.dismissedVersion = version
   try { localStorage.setItem(laterKey, version) } catch { /* session only */ }
   drawUpdateUi()
-  el('rail-update-btn')?.focus({ preventScroll: true })
+  menuOpener('update-menu', 'rail-update-btn')?.focus({ preventScroll: true })
 }
 
 function updateBusy(): boolean {
-  return isBusyProcess() || state.runtimeBusy || state.modsBusy || !!state.setupBusy || state.updateInstalling
+  return state.editingProfile || isBusyProcess() || state.runtimeBusy || state.modsBusy || !!state.setupBusy || state.updateInstalling
 }
 
 function releaseSummary(info: UpdateInfo): string {
@@ -32,12 +33,103 @@ function releaseSummary(info: UpdateInfo): string {
 }
 
 function updateMenu(): string {
-  return ''
+  return `<button type="button" class="rail-update-btn" id="rail-update-btn" popovertarget="update-menu"
+      aria-label="${tx('LimberDev version')}"></button>
+    <div class="action-menu" popover id="update-menu" role="group" aria-label="${tx('LimberDev update')}">
+      <p>${tx('Installed v{0}', state.boot.appVersion)}</p>
+      ${state.boot.platform?.updateMode === 'manual' ? `
+      ${state.boot.platform.archive.endsWith('.tar.gz') ? `<p>${tx('Download {0} and extract it into a new folder.', state.boot.platform.archive)}</p>` : ''}
+      <button type="button" data-action="open-link" data-link="releases">${icons.download}${tx('Open releases')}</button>` : `
+      <button type="button" data-action="review-update" id="menu-update" hidden></button>
+      <button type="button" data-action="check-update" id="menu-check">${icons.refresh}${tx('Check for updates')}</button>
+      <button type="button" data-action="previous-versions" id="menu-versions">${icons.revert}${tx('Other versions')}</button>
+      <p role="status" id="update-result" hidden></p>`}
+    </div>`
+}
+
+let opener: HTMLElement | null = null
+
+/** Menus open at the button that was used: the bar and Play both have one. */
+export function noteMenuOpener(target: Element): void {
+  opener = target.closest<HTMLElement>('[popovertarget]') ?? opener
+}
+
+export function menuOpener(menu: string, usual: string): HTMLElement | null {
+  return opener?.isConnected && opener.getAttribute('popovertarget') === menu ? opener : el(usual)
+}
+
+/** Next to its button, above or below, wherever there is room. */
+export function placeMenu(menu: HTMLElement | null, trigger: HTMLElement | null, end = false): void {
+  if (!menu?.matches(':popover-open') || !trigger) return
+  const anchor = trigger.getBoundingClientRect()
+  const { width, height } = menu.getBoundingClientRect()
+  const margin = 12
+  const gap = 6
+  const left = (document.documentElement.dir === 'rtl') !== end ? anchor.right - width : anchor.left
+  const above = anchor.top - height - gap
+  const below = anchor.bottom + gap
+  const top = anchor.top > window.innerHeight - anchor.bottom ? above : below
+  menu.style.left = Math.max(margin, Math.min(left, window.innerWidth - width - margin)) + 'px'
+  menu.style.top = Math.max(margin, Math.min(top, window.innerHeight - height - margin)) + 'px'
+}
+
+export function positionUpdateMenu(): void {
+  placeMenu(el('update-menu'), menuOpener('update-menu', 'rail-update-btn'))
 }
 
 function drawUpdateUi(): void {
   const close = document.querySelector<HTMLButtonElement>('[data-action="win-close"]')
   if (close) close.disabled = updateLocksClose()
+  const info = state.updateInfo
+  const available = state.boot.platform?.updateMode !== 'manual' && info?.updateAvailable ? info : null
+  const version = state.boot.appVersion
+  for (const id of ['rail-update-btn', 'home-version']) {
+    const rail = el<HTMLButtonElement>(id)
+    if (!rail) continue
+    rail.disabled = state.updateInstalling
+    rail.classList.toggle('has-update', !!available && !state.updateInstalling)
+    const label = state.updateInstalling ? t('Updating…') : state.updateChecking ? t('Checking…')
+      : available ? t('Update v{0}', available.latestVersion) : state.boot.platform?.updateMode === 'manual' ? t('Updates') : t('Check for updates')
+    rail.innerHTML = `<bdi dir="ltr" class="rail-update-ver">v${esc(version)}</bdi><span class="rail-update-label">${esc(label)}</span>`
+    rail.title = `LimberDev v${version} · ${label}`
+    rail.setAttribute('aria-label', rail.title)
+  }
+  const review = el<HTMLButtonElement>('menu-update')
+  if (review) {
+    review.hidden = !available
+    review.disabled = updateBusy() || state.updateChecking
+    if (available) review.innerHTML = icons.download + tx('Update v{0}', available.latestVersion)
+  }
+  const check = el<HTMLButtonElement>('menu-check')
+  if (check) check.setAttribute('aria-disabled', String(state.updateChecking || state.updateInstalling))
+  const versions = el<HTMLButtonElement>('menu-versions')
+  if (versions) versions.disabled = updateBusy()
+  const progress = el('update-progress')
+  if (progress) {
+    progress.hidden = !state.updateInstalling
+    if (state.updateInstalling) drawInstallProgress(progress)
+  }
+  const banner = el('update-banner')
+  if (!banner) return
+  banner.hidden = !available || !state.ready || !!state.process?.active || state.updateInstalling ||
+    available.latestVersion === state.dismissedVersion
+  if (!available || banner.hidden) return
+  if (banner.dataset.version !== available.latestVersion) {
+    banner.dataset.version = available.latestVersion
+    banner.innerHTML = `
+      <div class="update-banner-head">
+        ${icons.download}
+        <div class="update-banner-copy">
+          <strong>${tx('LimberDev {0} is available', available.latestVersion)}</strong>
+          <small>${esc(releaseSummary(available))}</small>
+        </div>
+        <div class="update-banner-actions">
+          <button type="button" class="btn sm ghost" data-action="dismiss-update">${tx('Later')}</button>
+          <button type="button" class="btn sm primary" data-action="review-update">${tx('Update')}</button>
+        </div>
+      </div>`
+  }
+  banner.querySelector<HTMLButtonElement>('[data-action="review-update"]')!.disabled = updateBusy() || state.updateChecking
 }
 
 function drawInstallProgress(banner: HTMLElement): void {
@@ -85,7 +177,7 @@ async function checkForUpdates(manual: boolean): Promise<void> {
       try { state.dismissedVersion = localStorage.getItem(laterKey) ?? '' } catch { /* session only */ }
     }
     if (manual) showCheckResult(info.updateAvailable
-      ? t('VODKA {0} is available', info.latestVersion)
+      ? t('LimberDev {0} is available', info.latestVersion)
       : t("You're up to date"))
   } catch (error) {
     if (manual) showCheckResult(backendText(String(error)), true)
@@ -108,9 +200,9 @@ function showUpdate(): void {
   dialog.setAttribute('aria-labelledby', 'version-title')
   const size = info.assetSize ? ` · ${formatBytes(info.assetSize)}` : ''
   dialog.innerHTML = `
-    <h2 id="version-title">${tx('VODKA {0} is available', info.latestVersion)}${esc(size)}</h2>
+    <h2 id="version-title">${tx('LimberDev {0} is available', info.latestVersion)}${esc(size)}</h2>
     <p>${tx('Installed v{0}', info.currentVersion)}</p>
-    <p>${tx('VODKA will verify the download against the SHA-256 checksum from {0}.', info.source ?? 'GitHub')}</p>
+    <p>${tx('LimberDev will verify the download against the SHA-256 checksum from {0}.', info.source ?? 'git.gtahub.st')}</p>
     <div class="release-notes" tabindex="0" dir="auto">${esc(info.notes.trim() || info.releaseName)}</div>
     <p>${tx('Your settings, saves and shader cache are kept.')}</p>
     <div class="version-actions">
@@ -142,7 +234,7 @@ function setUpdateEditingLocked(locked: boolean): void {
     if (cache) cache.value = cache.title = state.config.paths.cacheDir
     state.capturingBind = null
   }
-  for (const region of document.querySelectorAll<HTMLElement>('.rail, .page-head, #pane, .actionbar, #palette-drawer')) {
+  for (const region of document.querySelectorAll<HTMLElement>('.rail, .page-head, .page > .pane, .home, .actionbar, #palette-drawer')) {
     region.inert = locked
   }
 }
@@ -176,7 +268,10 @@ async function showPreviousVersions(): Promise<void> {
   const [cancel, next] = dialog.querySelectorAll('button')
   dialog.onkeydown = guardRepeat
   cancel.onclick = () => dialog.close()
-  dialog.onclose = () => dialog.remove()
+  dialog.onclose = () => {
+    closeDropdown(dialog)
+    dialog.remove()
+  }
   document.querySelector('#app')!.append(dialog)
   dialog.showModal()
   try {
@@ -196,12 +291,14 @@ async function showPreviousVersions(): Promise<void> {
     }
     picker.parentElement!.hidden = next.hidden = false
     picker.onchange = () => { next.disabled = !picker.value }
-    picker.focus()
+    syncDropdowns(picker)
+    dropdownTarget(picker)?.focus()
     next.onclick = () => {
       const version = picker.value
       if (!versions.some(v => v.latestVersion === version)) return
-      title.textContent = t('Install VODKA v{0}?', version)
-      status.textContent = t('This replaces VODKA and its launcher. Your game and saves stay in place. Older versions may ignore newer settings.')
+      title.textContent = t('Install LimberDev v{0}?', version)
+      status.textContent = t('This replaces LimberDev and its launcher. Your game and saves stay in place. Older versions may ignore newer settings.')
+      closeDropdown(dialog)
       picker.parentElement!.hidden = true
       next.textContent = t('Install and restart')
       cancel.focus()
@@ -220,12 +317,12 @@ async function showPreviousVersions(): Promise<void> {
 async function installUpdate(version?: string): Promise<void> {
   if (state.boot?.platform?.updateMode === 'manual') return
   if (state.updateInstalling) return
-  if (state.modsBusy || state.setupBusy) {
+  if (state.editingProfile || state.modsBusy || state.setupBusy) {
     setNotice(t('Wait for the current task to finish before updating.'), true)
     return
   }
   if (isBusyProcess()) {
-    setNotice(t('Stop VODKA before installing an update.'), true)
+    setNotice(t('Stop LimberDev before installing an update.'), true)
     return
   }
   if (state.runtimeBusy) {
@@ -236,6 +333,7 @@ async function installUpdate(version?: string): Promise<void> {
   state.updateProgress = { stage: 'checking', message: 'Starting update…', bytes: 0, total: null }
   views.updateChrome()
   try {
+    if (state.runtimeAuto?.active) await state.runtimeAuto.stop()
     await flushPendingWrites()
     await invoke<UpdateInfo>('install_update', { larpExe: state.config.paths.larpExe, version: version ?? null })
   } catch (error) {
@@ -243,6 +341,7 @@ async function installUpdate(version?: string): Promise<void> {
     state.updateProgress = undefined
     setNotice(error, true)
     views.updateChrome()
+    state.runtimeAuto?.settled()
   }
 }
 

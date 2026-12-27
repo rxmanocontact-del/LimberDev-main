@@ -18,6 +18,15 @@ pub(crate) fn release_held() -> bool {
 // Allocate the padded locks directly on the heap (256 KiB at most).
 const STRIPES: usize = 4096;
 
+#[inline]
+fn stripe_at(index: u32, len: usize) -> usize {
+    if len == STRIPES {
+        (index.wrapping_mul(0x9e37_79b1) >> (u32::BITS - STRIPES.ilog2())) as usize
+    } else {
+        index as usize % len
+    }
+}
+
 #[repr(align(64))]
 struct Stripe(Mutex<()>);
 
@@ -65,23 +74,21 @@ impl Made {
     }
 
     pub(crate) fn lock(&self, index: u32) -> MadeSlot<'_> {
-        let index = index as usize;
         match self {
-            Self::Single(keys) => MadeSlot::Single(lock(keys), index),
+            Self::Single(keys) => MadeSlot::Single(lock(keys), index as usize),
             Self::Striped(table) => MadeSlot::Striped {
-                _lock: lock(&table.locks[index % STRIPES].0),
-                key: &table.keys[index],
+                _lock: lock(&table.locks[stripe_at(index, table.locks.len())].0),
+                key: &table.keys[index as usize],
             },
         }
     }
 
     pub(crate) fn try_lock(&self, index: u32) -> Option<MadeSlot<'_>> {
-        let index = index as usize;
         match self {
-            Self::Single(keys) => Some(MadeSlot::Single(try_lock(keys)?, index)),
+            Self::Single(keys) => Some(MadeSlot::Single(try_lock(keys)?, index as usize)),
             Self::Striped(table) => Some(MadeSlot::Striped {
-                _lock: try_lock(&table.locks[index % STRIPES].0)?,
-                key: &table.keys[index],
+                _lock: try_lock(&table.locks[stripe_at(index, table.locks.len())].0)?,
+                key: &table.keys[index as usize],
             }),
         }
     }
@@ -105,7 +112,27 @@ impl MadeSlot<'_> {
 
 #[cfg(test)]
 mod made_tests {
-    use super::{Made, STRIPES};
+    use super::{Made, STRIPES, stripe_at};
+
+    #[test]
+    fn hashed_4096_stripes_spread_power_of_two_strides_and_match_lock_try_lock() {
+        for stride in [64, 4096] {
+            let mut seen = [false; STRIPES];
+            for i in 0..256 {
+                seen[stripe_at(i * stride, STRIPES)] = true;
+            }
+            assert!(seen.into_iter().filter(|&hit| hit).count() > 200);
+        }
+        for len in [17, STRIPES + 1] {
+            let made = Made::with_stripes(len, true);
+            for i in 0..len as u32 {
+                let guard = made.lock(i);
+                assert!(made.try_lock(i).is_none());
+                drop(guard);
+                assert!(made.try_lock(i).is_some());
+            }
+        }
+    }
 
     #[test]
     fn unrelated_slots_can_progress_without_exposing_a_write_in_flight() {
@@ -115,7 +142,7 @@ mod made_tests {
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 assert!(made.try_lock(0).is_none());
-                assert!(made.try_lock(STRIPES as u32).is_none());
+                assert!(made.try_lock(STRIPES as u32).is_some());
                 made.try_lock(1).expect("independent slot").set(123);
             });
         });
@@ -216,6 +243,56 @@ struct Backlog {
     bytes: u64,
 }
 
+impl Backlog {
+    // Keep rejected resources in the caller's allocation for release
+    // after unlocking. A later, smaller resource may still fit.
+    fn enqueue(&mut self, items: &mut Vec<Reaped>) {
+        let room = MOST_OBJECTS - self.objects;
+        let mut admit = |item: &Reaped| {
+            if item.bytes > MOST_BYTES - self.bytes {
+                return false;
+            }
+            self.bytes += item.bytes;
+            true
+        };
+        // Move the fitting prefix in bulk, including the common all-fit case.
+        let n = items.iter().take(room).take_while(|item| admit(item)).count();
+        if n != 0 {
+            self.objects += n;
+            self.pending.extend(items.drain(..n));
+        }
+        if items.is_empty() || n == room {
+            return;
+        }
+        for item in items.extract_if(.., |item| admit(item)).take(room - n) {
+            self.objects += 1;
+            self.pending.push_back(item);
+        }
+    }
+}
+
+#[test]
+fn reaper_preserves_overflow_and_counts_in_flight_releases() {
+    let mut backlog = Backlog {
+        pending: VecDeque::new(),
+        objects: MOST_OBJECTS - 3,
+        bytes: MOST_BYTES - 4,
+    };
+    let mut items = vec![1, 7, 3, 8, 1, 0, 2, 0]
+        .into_iter()
+        .map(|bytes| Reaped { resource: crate::mips::test_buffer(), bytes })
+        .collect::<Vec<_>>();
+    let storage = items.as_ptr();
+    backlog.enqueue(&mut items);
+    assert_eq!(backlog.pending.iter().map(|r| r.bytes).collect::<Vec<_>>(), [1, 3, 0]);
+    assert_eq!(items.iter().map(|r| r.bytes).collect::<Vec<_>>(), [7, 8, 1, 2, 0]);
+    assert_eq!(items.as_ptr(), storage);
+    assert_eq!((backlog.objects, backlog.bytes), (MOST_OBJECTS, MOST_BYTES));
+    backlog.enqueue(&mut items);
+    assert_eq!(items.len(), 5);
+    assert_eq!(backlog.pending.len(), 3);
+}
+
 static BACKLOG: Mutex<Backlog> = Mutex::new(Backlog {
     pending: VecDeque::new(),
     objects: 0,
@@ -271,7 +348,7 @@ fn reaper() {
 
 /// Drop fence-complete resources on the worker whenever its backlog has
 /// room. A full backlog or unavailable worker falls back to dropping here.
-pub(crate) fn reap(items: Vec<Reaped>) {
+pub(crate) fn reap(mut items: Vec<Reaped>) {
     static STARTED: OnceLock<bool> = OnceLock::new();
     if !*STARTED.get_or_init(|| {
         std::thread::Builder::new()
@@ -284,21 +361,12 @@ pub(crate) fn reap(items: Vec<Reaped>) {
     }) {
         return;
     }
-    let mut overflow = Vec::new();
     let mut backlog = lock(&BACKLOG);
-    for item in items {
-        if backlog.objects == MOST_OBJECTS || item.bytes > MOST_BYTES - backlog.bytes {
-            overflow.push(item);
-            continue;
-        }
-        backlog.objects += 1;
-        backlog.bytes += item.bytes;
-        backlog.pending.push_back(item);
-    }
+    backlog.enqueue(&mut items);
     let wake = !backlog.pending.is_empty();
     drop(backlog);
     if wake {
         WAKE.notify_one();
     }
-    drop(overflow);
+    drop(items);
 }

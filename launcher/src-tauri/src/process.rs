@@ -24,18 +24,25 @@ use crate::config::GAME_EXE;
 mod diagnose;
 use diagnose::*;
 mod environment;
+#[cfg(windows)]
+mod native;
+#[cfg(windows)]
+pub(crate) use native::EXE as NATIVE_EXE;
 use crate::platform::LaunchContext;
 #[cfg(target_os = "linux")]
 pub(crate) use environment::dry_check;
-#[cfg(windows)]
 pub(crate) use environment::is_managed_larp_env;
+pub(crate) use environment::LAUNCH_RT;
 use environment::*;
 mod evidence;
 use evidence::*;
+mod gpu_details;
 mod output;
 pub(crate) use output::Output;
 use output::read_lines;
 mod plan;
+#[cfg(windows)]
+pub(crate) use plan::export_playtest_plan;
 use plan::*;
 mod preparation;
 use preparation::*;
@@ -54,7 +61,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Play => "Play",
             Self::Shaders => "Prepare Shaders",
@@ -111,3 +118,16 @@ mod tests_preparation;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests_linux;
+
+/// The Play command for a VIrage benchmark: the same environment and core
+/// arguments as Play, without saving settings or reserving the runner.
+#[cfg(windows)]
+pub(crate) fn benchmark_command(mut config: Config) -> Result<Command> {
+    config.validate()?;
+    // VIrage measures the normal renderer. It has no way into the other one.
+    config.launch.renderer = config::RENDERERS[0].into();
+    let ctx = LaunchContext::new(&mut config, Kind::Play)?;
+    let root = runtime_dir(&config.paths.larp_exe)?;
+    configure_for_vendor(&mut config, Kind::Play, crate::hardware::detect().vendor_id)?;
+    planned(&ctx, &config, &root, Kind::Play, false)
+}

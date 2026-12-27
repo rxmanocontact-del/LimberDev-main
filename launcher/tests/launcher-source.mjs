@@ -12,7 +12,7 @@ export const statements = modules.flatMap(file => [...file.statements])
 
 // The VM fixtures supply both mutable state and redraw callbacks on their global object.
 export function launcherScript(source) {
-  return ts.transpileModule('const state = globalThis, views = globalThis\n' + source, {
+  return ts.transpileModule('const state = globalThis, views = globalThis\nconst setGameRunning = () => {}, initializeMusic = () => {}\n' + source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText
 }
