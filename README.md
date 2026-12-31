@@ -23,7 +23,7 @@
   <a href="#want-to-help">Want to help?</a> |
   <a href="#credits">Credits</a> |
   <a href="#license">License</a> |
-  <a href=(https://discord.gg/stm9XSSgrf)">Discord</a>d
+  <a href=(https://discord.gg/stm9XSSgrf)">Discord</a>
 </p>
 
 > [!IMPORTANT]
