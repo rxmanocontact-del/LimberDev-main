@@ -1,59 +1,36 @@
-//! Run the published VIrage package and keep its results in the launcher folder.
+//! Run the published VIrage package and retain its local results.
 
 use std::{
-    ffi::OsStr,
     fs::{self, File},
-    io::{Seek, SeekFrom, Write},
+    io::{BufRead, BufReader, Seek, SeekFrom},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
 
 use crate::{
     config::{self, Config, GAME_EXE},
-    settings::{self, DEFAULT, SETTINGS, Values},
+    diagnostics, native_engine, process, runtimes,
+    settings::{self, Values},
+    stats::PrepareState,
 };
 
-const VERSION: &str = "0.7.3";
-const PACKAGE: &str = "virage-v0.7.3-win-x64";
-// VIrage's own release. The hash is the one in its SHA256SUMS.
-const SHA256: &str = "157326c0b9a89ea5d6f0e2a7c1322a75779559e3c521ba218e2f1e714ef6be3d";
-
-const PACKAGE_URL: &str =
-    "https://github.com/VIrage-bench/VIrage/releases/download/v0.7.3/virage-v0.7.3-win-x64.zip";
-
-/// GitHub serves release files from here, under the number of VIrage's repository.
-fn package_redirect(url: &str) -> bool {
-    url.starts_with("https://release-assets.githubusercontent.com/github-production-release-asset/1479997384/")
-}
-
-#[test]
-fn benchmark_package_only_accepts_virages_own_release_files() {
-    let target = "https://release-assets.githubusercontent.com/github-production-release-asset/1479997384/3ee18721?sig=x";
-    assert!(package_redirect(target));
-    for other in [
-        target.replace("https:", "http:"),
-        target.replace(".com/", ".com.example.org/"),
-        target.replace("1479997384", "1479997385"),
-        target.replace("release-assets.", "user@release-assets."),
-    ] {
-        assert!(!package_redirect(&other), "{other}");
-    }
-    assert!(PACKAGE_URL.ends_with(&format!("/v{VERSION}/{PACKAGE}.zip")));
-}
-const DISTURBED: &str = "Benchmark was disturbed by background load or window focus loss.";
-const DOWNLOAD_LIMIT: u64 = 256 * 1024 * 1024;
-pub const TRACKS: &[&str] = &[
+const VERSION: &str = "1.1.1";
+const PACKAGE: &str = "virage-v1.1.1-win-x64";
+const URL: &str =
+    "https://github.com/VIrage-bench/VIrage/releases/download/v1.1.1/virage-v1.1.1-win-x64.zip";
+const SHA256: &str = "797c37c021bf0358cfcfa32870d0919e8400d7ef978a423c3b641886c981d382";
+/// The same release without its own runner: the library alone, which has the presets of PortWatch and flies its track in one game ([`portwatch`]).
+const HEADLESS: &str = "virage-v1.1.1-headless-win-x64";
+const HEADLESS_URL: &str =
+    "https://github.com/VIrage-bench/VIrage/releases/download/v1.1.1/virage-v1.1.1-headless-win-x64.zip";
+const HEADLESS_SHA256: &str = "f40fad8390513efa2aa9063183c0e9fbace63ae14910a0535cf532b4d47d33f8";
+const TRACKS: &[&str] = &[
     "virage-reference",
     "atlantic",
     "atlantic-day-night",
@@ -65,42 +42,11 @@ pub const TRACKS: &[&str] = &[
     "fast-drive",
     "emerald-spring",
 ];
-/// Settings shown with each run, read from the run's settings and environment.
-const SNAPSHOT: &[&str] = &[
-    "resolution",
-    "upscaler",
-    "upscaler_mode",
-    "texture_detail",
-    "frame_generation",
-    "frame_rate",
-    "frame_pacing",
-    "reflex",
-    "frame_generator",
-    "ray_reconstruction",
-    "neural_rendering",
-    "frame_warp",
-    "hdr",
-];
 
 #[derive(Default)]
 pub struct Control {
     pub active: AtomicBool,
-    cancel: Mutex<CancellationToken>,
-}
-
-impl Control {
-    pub fn reset(&self) -> CancellationToken {
-        let token = CancellationToken::new();
-        *self.cancel.lock().unwrap_or_else(|e| e.into_inner()) = token.clone();
-        token
-    }
-
-    pub fn stop(&self) {
-        self.cancel
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .cancel();
-    }
+    pub cancel: AtomicBool,
 }
 
 #[derive(Deserialize)]
@@ -110,7 +56,11 @@ pub struct Request {
     repeats: u8,
     warmup: bool,
     uncapped: bool,
+    note: String,
     variants: Vec<Variant>,
+    /// The board of PortWatch the track is for, `series-x` or `series-s`: its preset, and nothing else of the request.
+    #[serde(default)]
+    portwatch: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -134,25 +84,44 @@ struct Metadata {
     started: u64,
     duration: Option<u64>,
     track: String,
+    note: String,
     status: String,
     message: Option<String>,
     settings: Values,
-    LimberDev: String,
+    limberdev: String,
     virage: String,
     adapter: Option<String>,
+    /// The 95th and 99th percentile frame times of the whole run, which VIrage gives for each pass alone since 1.0.
+    #[serde(default)]
+    percentiles: Option<[f64; 2]>,
 }
 
+/// VIrage's figures: of a pass under the names of 1.0 or of 0.7, and of a run, which has no percentiles since 1.0.
 #[derive(Deserialize, Serialize)]
 struct Summary {
+    #[serde(alias = "avg_fps")]
     fps_mean: f64,
-    frametime_p95_ms: f64,
-    frametime_p99_ms: f64,
+    #[serde(alias = "p95_ms")]
+    frametime_p95_ms: Option<f64>,
+    #[serde(alias = "p99_ms")]
+    frametime_p99_ms: Option<f64>,
+    /// How long was measured.
+    duration_s: Option<f64>,
 }
 
 #[derive(Deserialize, Serialize)]
 struct Pass {
     name: String,
+    #[serde(default, deserialize_with = "figures")]
     summary: Option<Summary>,
+    /// The pass's own document, from the run's folder. Its frame times lie beside it.
+    #[serde(default, skip_serializing)]
+    document: Option<PathBuf>,
+}
+
+/// A run that stopped has figures with holes: it is shown without them, with its reason.
+fn figures<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Summary>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(from)?).ok())
 }
 
 #[derive(Deserialize)]
@@ -161,14 +130,11 @@ struct Track {
 }
 
 #[derive(Deserialize)]
-struct Outcome {
+struct Report {
     status: String,
     reason: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Report {
-    track: Option<Track>,
+    track: Track,
+    #[serde(default, deserialize_with = "figures")]
     summary: Option<Summary>,
     #[serde(default)]
     passes: Vec<Pass>,
@@ -183,52 +149,11 @@ pub struct Entry {
     track_hash: Option<String>,
     summary: Option<Summary>,
     passes: Vec<Pass>,
-    vram: Option<Vram>,
-    busy: Vec<Busy>,
-}
-
-/// A program that took the PC's processor while a run waited for a quiet PC or flew, with its
-/// mean share of the whole processor in percent.
-#[derive(Serialize)]
-struct Busy {
-    name: String,
-    percent: u32,
-}
-
-/// One look at the load, from VIrage's `load.jsonl`.
-#[derive(Deserialize)]
-struct Load {
-    #[serde(default)]
-    overloaded: bool,
-    #[serde(default)]
-    top_cpu: Vec<Process>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct Process {
-    name: String,
-    /// Of one logical processor, as Windows counts it.
-    percent_processor_time: f64,
-}
-
-/// The game's video memory in a run, in MiB, from the core's own record.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Vram {
-    peak_mb: u32,
-    median_mb: u32,
-    budget_mb: u32,
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Overview {
     active: bool,
-    cache_ready: bool,
-    virage_installed: bool,
-    downloading: bool,
-    virage_version: &'static str,
     runs: Vec<Entry>,
 }
 
@@ -256,282 +181,135 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 fn write_metadata(dir: &Path, meta: &Metadata) -> Result<()> {
     let mut json = serde_json::to_vec_pretty(meta)?;
     json.push(b'\n');
-    settings::atomic_write(&dir.join("LimberDev.json"), &json)
+    settings::atomic_write(&dir.join("limberdev.json"), &json)
 }
 
-fn report<T: serde::de::DeserializeOwned>(dir: &Path) -> Option<T> {
-    directories(dir)
-        .into_iter()
-        .find_map(|path| read_json(&path.join("run.json")))
-}
-
-fn vram(dir: &Path) -> Option<Vram> {
-    directories(dir).into_iter().find_map(|run| {
-        let seen = settings::load_vram_observed(&run.join("data"))?;
-        Some(Vram {
-            peak_mb: seen.peak_used_mb,
-            median_mb: seen.median_used_mb,
-            budget_mb: seen.median_budget_mb,
-        })
+fn report(dir: &Path) -> Option<(PathBuf, Report)> {
+    directories(dir).into_iter().find_map(|path| {
+        let report = read_json(&path.join("run.json"))?;
+        Some((path, report))
     })
 }
 
-/// The busiest programs over the looks at which the PC was too busy for the benchmark.
-fn busy(dir: &Path, processors: usize) -> Vec<Busy> {
-    let mut looks = 0u32;
-    let mut sums = std::collections::BTreeMap::<String, f64>::new();
-    for run in directories(dir) {
-        let Ok(file) = File::open(run.join("load.jsonl")) else {
-            continue;
-        };
-        let lines = std::io::BufRead::lines(std::io::BufReader::new(file));
-        for line in lines.map_while(std::result::Result::ok) {
-            let Ok(load) = serde_json::from_str::<Load>(&line) else {
-                continue;
-            };
-            if !load.overloaded {
-                continue;
-            }
-            looks += 1;
-            for process in load.top_cpu {
-                // Windows numbers the further processes of one program: "chrome#4".
-                let name = process.name.split('#').next().unwrap_or_default();
-                // This one answers VIrage's own questions about the load.
-                if !name.is_empty() && !name.eq_ignore_ascii_case("WmiPrvSE") {
-                    *sums.entry(name.to_owned()).or_default() += process.percent_processor_time;
-                }
-            }
+/// The times of every frame of the run's passes, in milliseconds and in their order: the engine's own frames, none of them generated.
+/// None unless each pass has its frames.
+fn frames(run: &Path, passes: &[Pass]) -> Option<Vec<f64>> {
+    let mut frames = Vec::new();
+    for pass in passes {
+        let text = fs::read_to_string(run.join(pass.document.as_ref()?).with_extension("csv")).ok()?;
+        let mut rows = text.lines().filter(|line| !line.starts_with('#'));
+        let column = rows.next()?.split(',').position(|name| name == "dt_ms")?;
+        for row in rows {
+            frames.push(row.split(',').nth(column)?.parse::<f64>().ok().filter(|ms| ms.is_finite())?);
         }
     }
-    let mut busy: Vec<_> = sums
+    (!frames.is_empty()).then_some(frames)
+}
+
+/// The 95th and 99th percentiles of a run's frames, by VIrage's own rule (the nearest rank).
+fn percentiles(run: &Path, passes: &[Pass]) -> Option<[f64; 2]> {
+    let mut frames = frames(run, passes)?;
+    frames.sort_by(f64::total_cmp);
+    let last = (frames.len() - 1) as f64;
+    Some([0.95, 0.99].map(|share| frames[(last * share).round() as usize]))
+}
+
+/// A finished run's frames as a table that PortWatch's test report reads: the program, and a FrameTime for each frame.
+/// Gives the track too, for the file's name.
+pub fn frame_log(base: &Path, id: &str) -> Result<(String, String)> {
+    // (One of the history's own folders, and no path to elsewhere.)
+    let dir = directories(&base.join("benchmarks"))
         .into_iter()
-        .map(|(name, sum)| Busy {
-            name,
-            percent: (sum / f64::from(looks.max(1)) / processors.max(1) as f64).round() as u32,
-        })
-        .filter(|busy| busy.percent != 0)
-        .collect();
-    busy.sort_by(|a, b| b.percent.cmp(&a.percent));
-    busy.truncate(4);
-    busy
+        .find(|path| path.file_name().is_some_and(|name| name == id))
+        .context("This benchmark is no longer in the history")?;
+    let meta: Metadata = read_json(&dir.join("limberdev.json")).context("This benchmark's record cannot be read")?;
+    // (Every frame of a run with other programs at work beside it was measured all the same.)
+    ensure!(matches!(meta.status.as_str(), "complete" | "contaminated") && !meta.warmup, "Only a finished benchmark has a log to share");
+    let (path, report) = report(&dir).context("This benchmark has no report")?;
+    let frames = frames(&path, &report.passes).context("This benchmark kept no frame times: run it again with this version")?;
+    // (The program the frames are of: the native engine's game is one of its own.)
+    let native = meta.settings.get("engine").is_some_and(|engine| engine == native_engine::NATIVE);
+    let program = if native { native_engine::GAME } else { "limberdev.exe" };
+    let mut log = String::from("Application,FrameTime\n");
+    for ms in frames {
+        log.push_str(&format!("{program},{ms:.4}\n"));
+    }
+    Ok((meta.track, log))
 }
 
-// Translation keys and driver blob names use a two-digit hex shard.
-// This only detects existing work, not coverage for any particular settings.
-fn cache_ready(root: &Path) -> bool {
-    fn hex(name: &OsStr, len: usize) -> bool {
-        name.to_str()
-            .is_some_and(|s| s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit()))
-    }
-
-    if !root.is_absolute() {
-        return false;
-    }
-    for (folder, len) in [("shaders", 64), ("pipelines/blobs", 32)] {
-        for shard in directories(&root.join(folder)) {
-            if !shard.file_name().is_some_and(|name| hex(name, 2)) {
-                continue;
-            }
-            let Ok(files) = fs::read_dir(shard) else {
-                continue;
-            };
-            if files.flatten().any(|entry| {
-                hex(&entry.file_name(), len - 2)
-                    && entry.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
-            }) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-pub fn overview(base: &Path, control: &Control, cache_dir: &Path) -> Overview {
+pub fn overview(base: &Path, control: &Control) -> Overview {
     let active = control.active.load(Ordering::Acquire);
-    let processors = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut runs: Vec<_> = directories(&base.join("benchmarks"))
         .into_iter()
         .filter_map(|path| {
-            let mut meta: Metadata = read_json(&path.join("LimberDev.json"))?;
-            let saved = report::<Report>(&path);
+            let mut meta: Metadata = read_json(&path.join("limberdev.json"))?;
+            let saved = report(&path).map(|(_, report)| report);
             if !active && meta.status == "running" {
                 meta.status = "interrupted".to_owned();
             }
             let id = path.file_name()?.to_str()?.to_owned();
-            let (track_hash, summary, passes) = saved.map_or((None, None, Vec::new()), |report| {
-                (
-                    report.track.map(|track| track.sha256),
-                    report.summary,
-                    report.passes,
-                )
+            let (track_hash, mut summary, passes) = saved.map_or((None, None, Vec::new()), |report| {
+                (Some(report.track.sha256), report.summary, report.passes)
             });
-            let busy = if matches!(meta.status.as_str(), "failed" | "contaminated") {
-                busy(&path, processors)
-            } else {
-                Vec::new()
-            };
+            if let (Some(summary), Some([p95, p99])) = (&mut summary, meta.percentiles) {
+                summary.frametime_p95_ms.get_or_insert(p95);
+                summary.frametime_p99_ms.get_or_insert(p99);
+            }
             Some(Entry {
                 id,
-                busy,
                 meta,
                 track_hash,
                 summary,
                 passes,
-                vram: vram(&path),
             })
         })
         .collect();
     runs.sort_by(|a, b| (&b.meta.started, &b.id).cmp(&(&a.meta.started, &a.id)));
-    let virage_installed = complete(&base.join("benchmark-tools").join(PACKAGE));
-    Overview {
-        active,
-        // Active runs poll history. Avoid scanning the cache during measurements.
-        cache_ready: !active && cache_ready(cache_dir),
-        virage_installed,
-        downloading: active && !virage_installed,
-        virage_version: VERSION,
-        runs,
-    }
+    Overview { active, runs }
 }
 
-pub fn run_directory(base: &Path, id: &str) -> Result<PathBuf> {
-    let mut parts = Path::new(id).components();
-    ensure!(
-        matches!(parts.next(), Some(std::path::Component::Normal(name)) if name == id)
-            && parts.next().is_none()
-            && !id.contains(['/', '\\', ':'])
-            && !id.ends_with([' ', '.']),
-        "Invalid benchmark run ID"
-    );
-    let history = base.join("benchmarks");
-    let dir = history.join(id);
-    for path in [&history, &dir] {
-        ensure!(
-            crate::mods::metadata(path)?.is_some_and(|m| m.is_dir()),
-            "Missing benchmark run"
-        );
-    }
-    ensure!(
-        crate::mods::metadata(&dir.join("LimberDev.json"))?.is_some_and(|m| m.is_file()),
-        "Missing benchmark metadata"
-    );
-    Ok(dir)
+fn install(base: &Path) -> Result<PathBuf> {
+    install_package(base, PACKAGE, URL, SHA256, &["virage.exe", "tools/virage.dll", "manifest.json"])
 }
 
-pub fn delete_run(base: &Path, id: &str, control: &Control) -> Result<()> {
-    ensure!(
-        !control.active.load(Ordering::Acquire),
-        "A benchmark is already running"
-    );
-    fs::remove_dir_all(run_directory(base, id)?)?;
-    Ok(())
-}
-
-fn complete(dir: &Path) -> bool {
-    dir.join("virage.exe").is_file()
-        && dir.join("tools/virage.dll").is_file()
-        && dir.join("manifest.json").is_file()
-}
-
-fn install(base: &Path, cancel: &CancellationToken) -> Result<Option<PathBuf>> {
+fn install_package(base: &Path, package: &str, url: &str, sha256: &str, files: &[&str]) -> Result<PathBuf> {
+    let whole = |dir: &Path| files.iter().all(|file| dir.join(file).is_file());
     let tools = base.join("benchmark-tools");
-    let installed = tools.join(PACKAGE);
-    if complete(&installed) {
-        return Ok(Some(installed));
+    let installed = tools.join(package);
+    if whole(&installed) {
+        return Ok(installed);
     }
     ensure!(
         !installed.exists(),
         "The VIrage installation is incomplete. Remove {} and try again.",
         installed.display()
     );
-    if cancel.is_cancelled() {
-        return Ok(None);
-    }
     fs::create_dir_all(&tools)?;
     let staging = tempfile::tempdir_in(&tools)?;
-    let client = reqwest::Client::builder()
-        .https_only(true)
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if matches!(attempt.previous(), [original] if original.as_str() == PACKAGE_URL)
-                && package_redirect(attempt.url().as_str())
-            {
-                attempt.follow()
-            } else {
-                attempt.error("Unexpected VIrage package redirect")
-            }
-        }))
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(900))
-        .user_agent(format!(
-            "LimberDev-Launcher/{}",
-            crate::updater::CURRENT_VERSION
-        ))
-        .build()?;
-    if cancel.is_cancelled() {
-        return Ok(None);
-    }
-    let Some(archive) = download(client.get(PACKAGE_URL), cancel, &tools)? else {
-        return Ok(None);
-    };
+    let mut archive = runtimes::fetch(
+        &runtimes::client()?,
+        url,
+        package,
+        tempfile::tempfile()?,
+        &mut |_, _| {},
+    )?;
+    runtimes::verify(&runtimes::hash(&mut archive)?, sha256, package)?;
+    archive.seek(SeekFrom::Start(0))?;
     zip::ZipArchive::new(archive)?.extract(staging.path())?;
-    let unpacked = staging.path().join(PACKAGE);
-    ensure!(complete(&unpacked), "The VIrage archive is incomplete");
-    if cancel.is_cancelled() {
-        return Ok(None);
-    }
+    let unpacked = staging.path().join(package);
+    ensure!(whole(&unpacked), "The VIrage archive is incomplete");
     fs::rename(unpacked, &installed)?;
-    Ok(Some(installed))
+    Ok(installed)
 }
 
-fn download(
-    request: reqwest::RequestBuilder,
-    cancel: &CancellationToken,
-    tools: &Path,
-) -> Result<Option<File>> {
-    // As in runtime installation, dropping the transfer interrupts both a
-    // stalled send and a stalled body read, and discards the partial file.
-    let transfer = async {
-        let mut response = request.send().await?.error_for_status()?;
-        let mut archive = tempfile::tempfile_in(tools)?;
-        let mut hash = Sha256::new();
-        let mut bytes = 0u64;
-        while let Some(chunk) = response.chunk().await? {
-            if cancel.is_cancelled() {
-                return Ok(None);
-            }
-            bytes += chunk.len() as u64;
-            ensure!(bytes <= DOWNLOAD_LIMIT, "The VIrage archive is too large");
-            hash.update(&chunk);
-            archive.write_all(&chunk)?;
-        }
-        let actual = format!("{:x}", hash.finalize());
-        ensure!(
-            actual.eq_ignore_ascii_case(SHA256),
-            "SHA-256 mismatch for {PACKAGE}. Expected {SHA256}, received {actual}"
-        );
-        archive.seek(SeekFrom::Start(0))?;
-        Ok::<_, anyhow::Error>(Some(archive))
-    };
-    let result = tauri::async_runtime::block_on(cancel.run_until_cancelled(transfer));
-    if cancel.is_cancelled() {
-        return Ok(None);
-    }
-    result.unwrap_or(Ok(None)).context("Downloading VIrage")
-}
-
-/// The run's configuration and the title settings it changes.
 fn variant_config(
     base: &Config,
     variant: Option<&Variant>,
     uncapped: bool,
 ) -> Result<(Config, Values)> {
     let mut config = base.clone();
-    // Measure rendered frames only: generated frames would inflate the result.
     let mut changes = Values::from([("frame_generation".to_owned(), "off".to_owned())]);
     if uncapped {
-        config.launch.vsync = false;
-        changes.insert("frame_pacing".into(), "off".into());
         changes.insert("frame_rate".into(), "unlimited".into());
     }
     if let Some(variant) = variant {
@@ -540,7 +318,18 @@ fn variant_config(
         }
         match variant.profile.as_str() {
             "current" => (),
-            "series-s" | "series-x" => config.launch.console = variant.profile.clone(),
+            "series-s" | "series-x" | "ps5-pro" => {
+                let ps5 = variant.profile == "ps5-pro";
+                config.launch.console = if ps5 {
+                    "series-x".to_owned()
+                } else {
+                    variant.profile.clone()
+                };
+                changes.insert(
+                    "picture_preset".into(),
+                    if ps5 { "ps5-pro" } else { "default" }.into(),
+                );
+            }
             _ => anyhow::bail!("Unknown benchmark profile"),
         }
         for (key, value) in [
@@ -557,95 +346,314 @@ fn variant_config(
     Ok((config, changes))
 }
 
-fn env_name(key: &str) -> Option<&'static str> {
-    SETTINGS
-        .iter()
-        .find(|setting| setting.key == key)
-        .and_then(|setting| setting.env)
-}
-
-/// What the core reads from a setting's launch variable.
-fn launch_value(key: &str, value: &str) -> String {
-    match key {
-        // A numeric cap, 1 to 1000.
-        "frame_rate" if value == "unlimited" => "1000".into(),
-        // The render scale, not the mode's name.
-        "upscaler_mode" => SETTINGS
-            .iter()
-            .find(|setting| setting.key == key)
-            .and_then(|setting| setting.choices.iter().find(|choice| choice.text == value))
-            .map_or_else(|| value.to_owned(), |choice| choice.value.to_string()),
-        _ => value.to_owned(),
-    }
-}
-
-fn env_value<'a>(command: &'a Command, name: &str) -> Option<&'a str> {
-    command
-        .get_envs()
-        .find(|(var, _)| var.eq_ignore_ascii_case(name))
-        .and_then(|(_, value)| value)
-        .and_then(OsStr::to_str)
-}
-
-/// Copy Play's environment onto the runner, apply the run's settings through
-/// their launch variables and return what the run measures.
 fn settings_for_run(
-    runner: &mut Command,
-    play: &Command,
+    command: &mut Command,
+    env: &Command,
     config: &Config,
     values: &Values,
     overrides: &Values,
 ) -> Values {
-    for (name, value) in play.get_envs() {
+    for (name, value) in env.get_envs() {
         if let Some(value) = value {
-            runner.env(name, value);
+            command.env(name, value);
         } else {
-            runner.env_remove(name);
+            command.env_remove(name);
         }
     }
-    // Play can request XeSS generation separately from the common multiplier.
-    runner.env("LARP_XESS_FG", "0");
     let mut snapshot = Values::from([("profile".into(), config.launch.console.clone())]);
-    snapshot.insert(
-        "vsync".into(),
-        if config.launch.vsync { "on" } else { "off" }.into(),
-    );
-    for &key in SNAPSHOT {
-        let name = env_name(key);
-        let mut effective = name
-            .and_then(|name| env_value(play, name))
+    for key in [
+        "resolution",
+        "picture_preset",
+        "upscaler",
+        "upscaler_mode",
+        "texture_detail",
+        "frame_generation",
+        "frame_rate",
+        "reflex",
+        "frame_generator",
+    ] {
+        let env_name = settings::SETTINGS
+            .iter()
+            .find(|setting| setting.key == key)
+            .and_then(|setting| setting.env);
+        let prior = env_name
+            .and_then(|name| {
+                env.get_envs()
+                    .find(|(var, _)| var.eq_ignore_ascii_case(name))
+            })
+            .and_then(|(_, value)| value)
+            .and_then(|value| value.to_str());
+        let mut effective = prior
             .or_else(|| values.get(key).map(String::as_str))
-            .unwrap_or(DEFAULT)
-            .to_owned();
+            .unwrap_or("default");
         if let Some(value) = overrides.get(key) {
-            effective.clone_from(value);
-            if let Some(name) = name {
-                runner.env_remove(name);
-                if value != DEFAULT {
-                    runner.env(name, launch_value(key, value));
+            effective = value;
+            if let Some(name) = env_name {
+                command.env_remove(name);
+                if value != "default" {
+                    // The engine accepts the numeric cap in the environment and the label in settings.ini.
+                    let env_value = if key == "frame_rate" && value == "unlimited" {
+                        "1000"
+                    } else {
+                        value
+                    };
+                    command.env(name, env_value);
                 }
             }
         }
-        snapshot.insert(key.to_owned(), effective);
+        snapshot.insert(key.to_owned(), effective.to_owned());
     }
-    snapshot.insert("dlss_preset".into(), config.launch.dlss_preset.clone());
-    snapshot.insert("rr_preset".into(), config.launch.rr_preset.clone());
+    // A benchmark holds frame generation off for the whole run: the MFG Unlocker has nothing to do in it, and on an RTX
+    // 20/30 it can keep DLSS upscaling from starting (the game would find it in `mfg\` by itself, so off is said).
+    if overrides.get("frame_generation").is_some_and(|value| value == "off") {
+        command.env("LIMBERDEV_MFG_UNLOCKER", "0");
+    }
+    if snapshot
+        .get("picture_preset")
+        .is_some_and(|value| value == "ps5-pro")
+        && config.launch.console == "series-x"
+    {
+        snapshot.insert("profile".into(), "ps5-pro".into());
+    }
+    let hdr = values.get("hdr").cloned().unwrap_or_else(|| "off".to_owned());
+    for (key, name, fallback) in [
+        ("hdr", "LIMBERDEV_HDR", &hdr),
+        (
+            "dlss_preset",
+            "LIMBERDEV_DLSS_PRESET",
+            &config.launch.dlss_preset,
+        ),
+    ] {
+        let value = env
+            .get_envs()
+            .find(|(var, _)| var.eq_ignore_ascii_case(name))
+            .and_then(|(_, value)| value)
+            .and_then(|value| value.to_str())
+            .unwrap_or(fallback);
+        snapshot.insert(key.into(), value.into());
+    }
     snapshot
 }
 
-/// Play's core arguments between `--execute` and the title's own arguments.
-fn port_args(play: &Command) -> Vec<String> {
-    play.get_args()
-        .filter_map(OsStr::to_str)
-        .skip_while(|arg| *arg != "--execute")
-        .skip(1)
-        .take_while(|arg| *arg != "--")
-        .map(|arg| format!("--arg={arg}"))
-        .collect()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uncapped_benchmark_uses_the_numeric_environment_value() {
+        let config = Config::default();
+        let (config, overrides) = variant_config(&config, None, true).unwrap();
+        let mut runner = Command::new("virage.exe");
+        let snapshot = settings_for_run(
+            &mut runner,
+            &Command::new("limberdev.exe"),
+            &config,
+            &Values::new(),
+            &overrides,
+        );
+        assert_eq!(snapshot["frame_rate"], "unlimited");
+        assert_eq!(
+            runner
+                .get_envs()
+                .find(|(name, _)| *name == "LIMBERDEV_FRAME_RATE")
+                .and_then(|(_, value)| value),
+            Some(std::ffi::OsStr::new("1000"))
+        );
+    }
+
+    #[test]
+    fn a_benchmark_runs_without_the_mfg_unlocker() {
+        let (config, overrides) = variant_config(&Config::default(), None, false).unwrap();
+        let mut env = Command::new("limberdev.exe");
+        env.env("LIMBERDEV_MFG_UNLOCKER", r"C:\Example\mfg\MFGUnlocker.dll");
+        let mut runner = Command::new("virage.exe");
+        settings_for_run(&mut runner, &env, &config, &Values::new(), &overrides);
+        let said = |name: &str| {
+            runner.get_envs().find(|(key, _)| *key == name).and_then(|(_, value)| value).map(|v| v.to_owned())
+        };
+        assert_eq!(said("LIMBERDEV_FRAME_GENERATION").unwrap(), "off");
+        assert_eq!(said("LIMBERDEV_MFG_UNLOCKER").unwrap(), "0");
+    }
+
+    #[test]
+    fn the_reports_of_both_versions_are_read() {
+        let old: Report = serde_json::from_str(
+            r#"{"status":"complete","track":{"sha256":"a"},
+                "summary":{"fps_mean":60.0,"frametime_p95_ms":20.0,"frametime_p99_ms":25.0},
+                "passes":[{"name":"one","summary":{"fps_mean":60.0,"frametime_p95_ms":20.0,"frametime_p99_ms":25.0}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(old.summary.unwrap().frametime_p95_ms, Some(20.0));
+        assert_eq!(old.passes[0].summary.as_ref().unwrap().fps_mean, 60.0);
+        let new: Report = serde_json::from_str(
+            r#"{"schema":3,"status":"complete","track":{"name":"t","sha256":"b"},
+                "summary":{"frames":120,"duration_s":2.0,"fps_mean":60.0,"fps_mean_of_passes":61.0},
+                "passes":[{"index":1,"name":"one","document":"virage/run_01.json","status":"complete",
+                           "summary":{"frames":120,"avg_fps":61.0,"p95_ms":18.0,"p99_ms":22.0}},
+                          {"index":2,"name":"two","status":"not_run"}]}"#,
+        )
+        .unwrap();
+        let summary = new.summary.unwrap();
+        assert_eq!((summary.fps_mean, summary.frametime_p95_ms, summary.duration_s), (60.0, None, Some(2.0)));
+        let pass = new.passes[0].summary.as_ref().unwrap();
+        assert_eq!((pass.fps_mean, pass.frametime_p95_ms, pass.frametime_p99_ms), (61.0, Some(18.0), Some(22.0)));
+        assert!(new.passes[1].summary.is_none());
+        // Stopped before any frame: the reason is still read.
+        let stopped: Report = serde_json::from_str(
+            r#"{"status":"failed","reason":"the PC is busy","track":{"sha256":"b"},"summary":{"frames":0,"duration_s":0},"passes":[]}"#,
+        )
+        .unwrap();
+        assert!(stopped.summary.is_none());
+        assert_eq!(stopped.reason.as_deref(), Some("the PC is busy"));
+    }
+
+    #[test]
+    fn a_finished_run_gives_a_frame_log_and_nothing_else_does() {
+        let temp = tempfile::tempdir().unwrap();
+        let run = |id: &str, status: &str, warmup: bool| {
+            let dir = temp.path().join("benchmarks").join(id);
+            fs::create_dir_all(dir.join("r/virage")).unwrap();
+            let meta = serde_json::json!({
+                "batch": "b", "variant": 0, "repeat": 1, "warmup": warmup, "warmed": false, "started": 1, "duration": 60,
+                "track": "jason-house", "note": "", "status": status, "message": null, "settings": {}, "limberdev": "2.2.5",
+                "virage": VERSION, "adapter": null,
+            });
+            fs::write(dir.join("limberdev.json"), meta.to_string()).unwrap();
+            let report = r#"{"status":"complete","track":{"sha256":"a"},"summary":{"fps_mean":60.0},
+                "passes":[{"name":"one","document":"virage/run_01.json","summary":{"avg_fps":60.0}}]}"#;
+            fs::write(dir.join("r/run.json"), report).unwrap();
+            fs::write(dir.join("r/virage/run_01.csv"), "# seal: x\nframe_idx,elapsed_ms,dt_ms\n0,16.667,16.667\n1,50,33.3333\n").unwrap();
+        };
+        run("run-1", "complete", false);
+        run("run-2", "failed", false);
+        run("run-3", "complete", true);
+        run("run-5", "contaminated", false);
+        assert!(frame_log(temp.path(), "run-5").is_ok());
+        let (track, log) = frame_log(temp.path(), "run-1").unwrap();
+        assert_eq!(track, "jason-house");
+        assert_eq!(log, "Application,FrameTime\nlimberdev.exe,16.6670\nlimberdev.exe,33.3333\n");
+        for id in ["run-2", "run-3", "run-4", "", "..", "../benchmarks/run-1"] {
+            assert!(frame_log(temp.path(), id).is_err(), "{id}");
+        }
+        // The native engine's game is a program of its own, and the log says so.
+        let meta = temp.path().join("benchmarks/run-1/limberdev.json");
+        let native = fs::read_to_string(&meta).unwrap().replace(r#""settings":{}"#, r#""settings":{"engine":"native"}"#);
+        fs::write(&meta, native).unwrap();
+        assert!(frame_log(temp.path(), "run-1").unwrap().1.contains("\nlimberdev-native-game.exe,33.3333\n"));
+    }
+
+    #[test]
+    fn a_board_of_portwatch_has_its_own_settings() {
+        let config = Config::default();
+        let of = |values: &[(&str, &str)], board: &Board| {
+            let values = values.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+            board_config(&config, &values, board).unwrap()
+        };
+        let (x, set) = of(&[("upscaler", "dlss")], &BOARDS[0]);
+        assert_eq!((x.launch.console.as_str(), x.launch.resolution.as_str()), ("series-x", "3840x2160"));
+        assert_eq!((set["upscaler"].as_str(), set["upscaler_mode"].as_str()), ("dlss", "quality"));
+        assert_eq!((set["rt_directional_shadows"].as_str(), set["rt_local_shadows"].as_str()), ("ultra", "ultra"));
+        assert_eq!((set["motion_blur"].as_str(), set["frame_generation"].as_str()), ("off", "off"));
+        let (s, set) = of(&[("upscaler", "off")], &BOARDS[1]);
+        assert_eq!((s.launch.console.as_str(), s.launch.resolution.as_str()), ("series-s", "1920x1080"));
+        assert_eq!((set["upscaler"].as_str(), set["rt_local_shadows"].as_str()), ("fsr", "low"));
+        // The game's settings take every one of them.
+        let temp = tempfile::tempdir().unwrap();
+        let kept = settings::save(temp.path(), &set).unwrap();
+        assert_eq!((kept["rt_local_shadows"].as_str(), kept["motion_blur"].as_str()), ("low", "off"));
+    }
+
+    #[test]
+    fn a_track_is_good_without_its_last_pass_and_not_without_another() {
+        let of = |bad: &[(usize, &str)], passes: usize| {
+            let temp = tempfile::tempdir().unwrap();
+            for n in 1..=passes {
+                let dir = temp.path().join(format!("pass_{n:02}_zone"));
+                fs::create_dir_all(&dir).unwrap();
+                let why = bad.iter().find(|(pass, _)| *pass == n).map(|(_, why)| *why);
+                let flight = serde_json::json!({ "valid": why != Some(""), "settings": { "compliance": {
+                    "rated": why.is_none(), "reasons": why.filter(|why| !why.is_empty()).into_iter().collect::<Vec<_>>() } } });
+                fs::write(dir.join("run_01.json"), flight.to_string()).unwrap();
+            }
+            track_outcome(temp.path())
+        };
+        assert_eq!(of(&[], 7), (true, "7 of 7 passes are good for PortWatch.".into()));
+        assert_eq!(of(&[(7, "")], 7), (true, "6 of 7 passes are good for PortWatch. pass 7: not valid".into()));
+        let low = "RT local shadows Low, expected Ultra";
+        assert_eq!(of(&[(2, low)], 7), (false, format!("6 of 7 passes are good for PortWatch. pass 2: {low}")));
+        assert!(!of(&[], 6).0 && !of(&[], 0).0);
+    }
+
+    #[test]
+    fn a_whole_runs_percentiles_come_from_the_frames_of_all_its_passes() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut passes = Vec::new();
+        for (name, first) in [("one", 1), ("two", 51)] {
+            let folder = temp.path().join("virage").join(name);
+            fs::create_dir_all(&folder).unwrap();
+            let mut csv = String::from("# seal: x\nframe_idx,elapsed_ms,dt_ms,inst_fps\n");
+            for ms in first..first + 50 {
+                csv.push_str(&format!("0,0.000,{ms}.0000,1\n"));
+            }
+            fs::write(folder.join("run_01.csv"), csv).unwrap();
+            passes.push(Pass { name: name.into(), summary: None, document: Some(format!("virage/{name}/run_01.json").into()) });
+        }
+        assert_eq!(percentiles(temp.path(), &passes), Some([95.0, 99.0]));
+        assert_eq!(frames(temp.path(), &passes).unwrap()[49..51], [50.0, 51.0], "in the passes' order");
+        fs::remove_file(temp.path().join("virage/two/run_01.csv")).unwrap();
+        assert_eq!(percentiles(temp.path(), &passes), None);
+        assert_eq!(percentiles(temp.path(), &[]), None);
+    }
+
+    #[test]
+    fn the_native_engine_is_measured_once_it_has_prepared_itself() {
+        assert!(ensure_native_ready(true, PrepareState::Prepared).is_ok());
+        for (there, state) in [(false, PrepareState::Prepared), (true, PrepareState::NotPrepared), (true, PrepareState::Unknown)] {
+            assert!(ensure_native_ready(there, state).is_err(), "{there} {state:?}");
+        }
+    }
+
+    #[test]
+    fn the_card_is_read_from_either_engines_log() {
+        let temp = tempfile::tempdir().unwrap();
+        let card = |text: &str| {
+            let path = temp.path().join("victory.log");
+            fs::write(&path, text).unwrap();
+            selected_adapter(&path)
+        };
+        assert_eq!(card("gpu            A card (vendor 0x10de)\n").as_deref(), Some("A card (vendor 0x10de)"));
+        assert_eq!(card("native engine  asked for (LIMBERDEV_NATIVE=1)\nnative: A card, programs for nvidia-32\n").as_deref(), Some("A card"));
+        assert_eq!(card("native: the game begins\n"), None);
+    }
 }
 
+/// The native engine is measured only once it has made what it needs on this PC: VIrage waits a minute and a half for the
+/// game, and what is made takes longer.
+fn ensure_native_ready(there: bool, state: PrepareState) -> Result<()> {
+    ensure!(there, "The native engine's files are not beside limberdev.exe. Choose the Stable engine in Settings, or update LimberDev");
+    ensure!(
+        state == PrepareState::Prepared,
+        "The native engine has not prepared itself on this PC yet. Start the game with it once, then run the benchmark"
+    );
+    Ok(())
+}
+
+fn selected_adapter(path: &Path) -> Option<String> {
+    BufReader::new(File::open(path).ok()?)
+        .lines()
+        .map_while(std::result::Result::ok)
+        .find_map(|line| {
+            line.strip_prefix("gpu            ")
+                .filter(|gpu| gpu.contains("(vendor "))
+                .map(str::to_owned)
+                // (The native engine's own line.)
+                .or_else(|| Some(line.strip_prefix("native: ")?.split_once(", programs for ")?.0.to_owned()))
+        })
+}
+
+/// The code the process ended with; none where the player stopped it.
 #[cfg(windows)]
-fn supervise(mut command: Command, cancel: &CancellationToken) -> Result<()> {
+fn supervise(mut command: Command, control: &Control) -> Result<Option<i32>> {
     use std::{
         mem::size_of_val,
         os::windows::{
@@ -670,7 +678,7 @@ fn supervise(mut command: Command, cancel: &CancellationToken) -> Result<()> {
             },
         },
     };
-    // Keep the whole process tree together: the runner, the core and the game.
+    // Keep the entire process tree together, including the port and VIrage's Windows collectors.
     let handle = unsafe { CreateJobObjectW(None, windows::core::PCWSTR::null()) }?;
     let job = unsafe { OwnedHandle::from_raw_handle(handle.0) };
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
@@ -683,7 +691,7 @@ fn supervise(mut command: Command, cancel: &CancellationToken) -> Result<()> {
             size_of_val(&limits) as u32,
         )?;
     }
-    // The packaged runner starts a second process: assign the first before it can.
+    // The packaged runner starts a second process. Assign the initial process before it can create children.
     command.creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0);
     let mut child = command.spawn().context("Starting VIrage")?;
     if let Err(error) = unsafe { AssignProcessToJobObject(handle, HANDLE(child.as_raw_handle())) } {
@@ -711,81 +719,233 @@ fn supervise(mut command: Command, cancel: &CancellationToken) -> Result<()> {
         std::io::Error::last_os_error()
     );
     loop {
-        if cancel.is_cancelled() {
+        if control.cancel.load(Ordering::Acquire) {
             drop(job);
             child.wait()?;
-            return Ok(());
+            return Ok(None);
         }
         if let Some(status) = child.try_wait()? {
-            ensure!(status.success(), "VIrage failed ({status})");
-            return Ok(());
+            return Ok(status.code());
         }
         thread::sleep(Duration::from_millis(150));
     }
 }
 
-#[cfg(windows)]
-fn execute_run(
-    runner: Command,
-    cancel: &CancellationToken,
-    dir: &Path,
-    meta: &mut Metadata,
-) -> Result<()> {
-    write_metadata(dir, meta)?;
-    let result = supervise(runner, cancel);
-    // Preflight failures can have a reason without complete track or pass data.
-    let saved = report::<Outcome>(dir);
-    meta.duration = Some(now().saturating_sub(meta.started));
-    if cancel.is_cancelled() {
-        meta.status = "cancelled".into();
-    } else if let Err(error) = &result {
-        meta.status = if saved.as_ref().is_some_and(|r| r.status == "contaminated") {
-            "contaminated"
-        } else {
-            "failed"
+#[cfg(not(windows))]
+fn supervise(_command: Command, _control: &Control) -> Result<Option<i32>> {
+    anyhow::bail!("VIrage requires Windows");
+}
+
+/// A board of PortWatch: VIrage reads these from the game, and refuses its seal where one is another.
+struct Board {
+    console: &'static str,
+    resolution: &'static str,
+    shadows: &'static str,
+}
+
+const BOARDS: [Board; 2] = [
+    Board { console: "series-x", resolution: "3840x2160", shadows: "ultra" },
+    Board { console: "series-s", resolution: "1920x1080", shadows: "low" },
+];
+
+/// What a run for `board` changes in the player's own settings, the rest of which stays: two thirds of the output's lines are drawn, by the upscaler
+/// that is chosen or FSR, which every card has. (XeSS has other steps.)
+fn board_config(base: &Config, values: &Values, board: &Board) -> Result<(Config, Values)> {
+    let mut config = base.clone();
+    config.launch.console = board.console.to_owned();
+    config.launch.resolution = board.resolution.to_owned();
+    config.validate()?;
+    let upscaler = values.get("upscaler").map_or("default", String::as_str);
+    let changes = [
+        ("picture_preset", "default"),
+        ("frame_generation", "off"),
+        ("frame_rate", "unlimited"),
+        ("motion_blur", "off"),
+        ("upscaler", if upscaler == "dlss" { "dlss" } else { "fsr" }),
+        ("upscaler_mode", "quality"),
+        ("rt_directional_shadows", board.shadows),
+        ("rt_local_shadows", board.shadows),
+    ];
+    Ok((config, changes.map(|(key, value)| (key.to_owned(), value.to_owned())).into()))
+}
+
+/// What VIrage wrote of one flight, as far as the launcher says it.
+#[derive(Deserialize)]
+struct Flight {
+    valid: bool,
+    settings: FlightSettings,
+}
+
+#[derive(Deserialize)]
+struct FlightSettings {
+    compliance: Compliance,
+}
+
+#[derive(Deserialize)]
+struct Compliance {
+    rated: bool,
+    #[serde(default)]
+    reasons: Vec<String>,
+}
+
+/// How a track ended, for the history: whether PortWatch can take it, and why not. (The last pass, at 220 km/h, may fail: PortWatch counts the others.)
+fn track_outcome(series: &Path) -> (bool, String) {
+    let mut passes = directories(series);
+    passes.retain(|dir| dir.file_name().is_some_and(|name| name.to_string_lossy().starts_with("pass_")));
+    passes.sort();
+    let (mut good, mut wrong) = (Vec::new(), Vec::new());
+    for (n, dir) in passes.iter().enumerate() {
+        let flight: Option<Flight> = read_json(&dir.join("run_01.json"));
+        match flight {
+            Some(flight) if flight.valid && flight.settings.compliance.rated => good.push(n + 1),
+            Some(flight) if !flight.settings.compliance.reasons.is_empty() => {
+                wrong.push(format!("pass {}: {}", n + 1, flight.settings.compliance.reasons.join(", ")));
+            }
+            _ => wrong.push(format!("pass {}: not valid", n + 1)),
         }
-        .into();
-        let reason = saved.as_ref().and_then(|r| r.reason.as_deref());
-        meta.message = match reason.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(reason) => Some(format!("{reason} ({error:#})")),
-            None if meta.status == "contaminated" => None,
-            None if saved.is_none() => Some(format!(
-                "{error:#}. Open the run folder to inspect runner-errors.log."
-            )),
-            None => Some(format!("{error:#}")),
-        };
-    } else if let Some(report) = saved {
-        meta.status = match report.status.as_str() {
-            "complete" | "contaminated" | "cancelled" => report.status,
-            _ => "failed".into(),
-        };
-        meta.message = report.reason.filter(|s| !s.trim().is_empty());
-    } else {
-        meta.status = "failed".into();
-        meta.message = Some(
-            "VIrage produced no report. Open the run folder to inspect runner-errors.log.".into(),
-        );
     }
-    if meta.status == "contaminated" && meta.message.is_none() {
-        meta.message = Some(DISTURBED.into());
+    let enough = passes.len() == 7 && good.len() >= 6 && good[..6] == [1, 2, 3, 4, 5, 6];
+    let mut says = format!("{} of 7 passes are good for PortWatch.", good.len());
+    if !wrong.is_empty() {
+        says += &format!(" {}", wrong.join("; "));
     }
-    write_metadata(dir, meta)?;
-    if meta.status == "cancelled" {
-        return Ok(());
+    (enough, says)
+}
+
+/// VIrage's reference track with a preset of PortWatch, in one game: seven passes, each once to warm up and once measured, some 25 minutes. The folder
+/// of its files is shown at the end; the player sends it.
+fn portwatch(base: &Path, config: &Config, board: &Board, control: &Control) -> Result<()> {
+    diagnostics::play_gate(&config.paths.game_dir, &config.launch.advanced)?;
+    let core = std::path::absolute(&config.paths.limberdev_exe)?;
+    let game = std::path::absolute(config.paths.game_dir.join(GAME_EXE))?;
+    let root = process::runtime_dir(&core)?;
+    let own = config::data_dir(&config.paths.data_dir)?;
+    let native = native_engine::chosen(config);
+    if native {
+        ensure_native_ready(native_engine::is_there(&core), native_engine::state(config))?;
     }
-    if result.is_err() || meta.status == "failed" {
-        anyhow::bail!("{}", meta.message.as_deref().unwrap_or("VIrage run failed"));
+    let title_settings = settings::read_optional(&settings::path(&own))?;
+    let (config, overrides) = board_config(config, &settings::load(&own)?, board)?;
+    let package = install_package(base, HEADLESS, HEADLESS_URL, HEADLESS_SHA256, &["mods/VIrage.asi", "mods/VIrage.ini", "VIrage-App.exe"])?;
+    let history = base.join("benchmarks");
+    fs::create_dir_all(&history)?;
+    let dir = std::path::absolute(tempfile::Builder::new().prefix("portwatch-").tempdir_in(&history)?.keep())?;
+    let data = dir.join("data");
+    settings::atomic_write(&settings::path(&data), title_settings.as_bytes())?;
+    let values = settings::save(&data, &overrides)?;
+    // (The library looks for its tracks beside itself.)
+    copy_folder(&package.join("mods"), &dir)?;
+    let library = dir.join("virage.dll");
+    fs::rename(dir.join("VIrage.asi"), &library)?;
+    let series = dir.join("portwatch");
+    let engine = if native { native_engine::NATIVE } else { "usual" };
+    let env = process::question_env(&config, &root)?;
+    let mut effective = overrides.clone();
+    effective.insert("resolution".into(), config.launch.resolution.clone());
+    let mut command = Command::new(&core);
+    let mut snapshot = settings_for_run(&mut command, &env, &config, &values, &effective);
+    snapshot.insert("engine".into(), engine.into());
+    let manifest = dir.join("port.json");
+    let said = serde_json::json!({ "schema_version": 1, "port": "limberdev", "version": crate::updater::CURRENT_VERSION, "settings": snapshot });
+    settings::atomic_write(&manifest, &serde_json::to_vec_pretty(&said)?)?;
+    let mut meta = Metadata {
+        batch: dir.file_name().context("Invalid benchmark folder")?.to_string_lossy().into_owned(),
+        variant: 0,
+        repeat: 1,
+        warmup: false,
+        warmed: true,
+        started: now(),
+        duration: None,
+        track: "virage-reference".into(),
+        note: String::new(),
+        status: "running".into(),
+        message: None,
+        settings: snapshot,
+        limberdev: crate::updater::CURRENT_VERSION.to_owned(),
+        virage: VERSION.to_owned(),
+        adapter: None,
+        percentiles: None,
+    };
+    write_metadata(&dir, &meta)?;
+    command
+        .current_dir(&root)
+        .stdin(Stdio::null())
+        .stdout(File::create(dir.join("victory.log"))?)
+        .stderr(File::create(dir.join("game-errors.log"))?)
+        .env("LIMBERDEV_LUA", "0")
+        .env("LIMBERDEV_NO_MODS", "1")
+        .env("LIMBERDEV_DATA_DIR", &data)
+        .env("LIMBERDEV_CACHE_DIR", root.join(process::run_cache_dir(&config)))
+        .env("LIMBERDEV_BENCHMARK_DLL", &library)
+        .env("BENCHMARK_RUN_DIR", &dir)
+        .env("BENCHMARK_GAME_EXE", &game)
+        .env("BENCHMARK_PORT_MANIFEST", &manifest)
+        .env("VIRAGE_AUTO", "1")
+        .env("VIRAGE_EXIT", "1")
+        .env("VIRAGE_OVERLAY", "off")
+        .env("VIRAGE_PRESET", format!("portwatch-{}", board.console))
+        .env("VIRAGE_ROUTE", "tracks/virage-reference.toml")
+        .env("VIRAGE_RUNS", "1")
+        .env("VIRAGE_WARMUP_RUNS", "1")
+        .env("VIRAGE_SERIES_DIR", &series)
+        .envs(native.then_some((native_engine::SWITCH, "1")))
+        .arg("run")
+        .arg(&game)
+        .args(["--execute", "--console", &config.launch.console]);
+    for (flag, value) in [("--stream-budget", config.launch.stream_budget), ("--card-budget", config.launch.card_budget)] {
+        if let Some(value) = value {
+            command.arg(flag).arg(value.to_string());
+        }
+    }
+    let ended = supervise(command, control);
+    meta.duration = Some(now().saturating_sub(meta.started));
+    meta.adapter = selected_adapter(&dir.join("victory.log"));
+    if control.cancel.load(Ordering::Acquire) {
+        meta.status = "cancelled".into();
+        return write_metadata(&dir, &meta);
+    }
+    let (mut good, mut says) = track_outcome(&series);
+    match &ended {
+        Ok(code) if !series.is_dir() => says = format!("VIrage flew nothing: the game ended with code {}. See victory.log.", code.unwrap_or(-1)),
+        Ok(_) => {
+            let checked = process::command(package.join("VIrage-App.exe")).arg("verify").arg(&series).output()?;
+            fs::write(dir.join("verify.txt"), [&checked.stdout[..], &checked.stderr[..]].concat())?;
+            // (It answers 1 for a last pass that failed as well: what each pass says of itself has been read.)
+            if checked.status.code().is_none_or(|code| code > 1) {
+                (good, says) = (false, "VIrage could not check its own files. See verify.txt.".into());
+            }
+        }
+        Err(error) => says = format!("{error:#}"),
+    }
+    meta.status = if good { "complete" } else { "failed" }.into();
+    meta.message = Some(says);
+    write_metadata(&dir, &meta)?;
+    ended?;
+    if good {
+        diagnostics::reveal(&series)?;
     }
     Ok(())
 }
 
-#[cfg(windows)]
-pub fn run(
-    base: &Path,
-    config: &Config,
-    request: &Request,
-    cancel: &CancellationToken,
-) -> Result<()> {
+fn copy_folder(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn run(base: &Path, config: &Config, request: &Request, control: &Control) -> Result<()> {
+    if let Some(board) = &request.portwatch {
+        let board = BOARDS.iter().find(|one| one.console == board).context("Unknown PortWatch board")?;
+        return portwatch(base, config, board, control);
+    }
     ensure!(
         TRACKS.contains(&request.track.as_str()),
         "Unknown VIrage track"
@@ -794,19 +954,28 @@ pub fn run(
         matches!(request.repeats, 1 | 3 | 5) && request.variants.len() <= 3,
         "Invalid benchmark series"
     );
+    ensure!(
+        request.note.chars().count() <= 500,
+        "The benchmark note is too long"
+    );
     config.validate()?;
+    diagnostics::play_gate(&config.paths.game_dir, &config.launch.advanced)?;
     let variants: Vec<_> = std::iter::once(None)
         .chain(request.variants.iter().map(Some))
         .map(|variant| variant_config(config, variant, request.uncapped))
         .collect::<Result<_>>()?;
-    // Ordinary Win32 paths: a verbatim prefix would reach the game's virtual drive.
-    let core = std::path::absolute(&config.paths.larp_exe)?;
+    // Keep ordinary Win32 paths. Canonicalizing here adds the verbatim prefix,
+    // which reaches the game's virtual drive when VIrage launches the title.
+    let core = std::path::absolute(&config.paths.limberdev_exe)?;
     let game = std::path::absolute(config.paths.game_dir.join(GAME_EXE))?;
+    let root = process::runtime_dir(&core)?;
     let data = config::data_dir(&config.paths.data_dir)?;
     let title_settings = settings::read_optional(&settings::path(&data))?;
-    let Some(package) = install(base, cancel)? else {
-        return Ok(());
-    };
+    let native = native_engine::chosen(config);
+    if native {
+        ensure_native_ready(native_engine::is_there(&core), native_engine::state(config))?;
+    }
+    let package = install(base)?;
     let track = if matches!(
         request.track.as_str(),
         "virage-reference" | "atlantic" | "atlantic-day-night"
@@ -821,7 +990,6 @@ pub fn run(
         "VIrage track is missing: {}",
         track.display()
     );
-    let adapter = crate::hardware::detect().gpu;
     let history = base.join("benchmarks");
     fs::create_dir_all(&history)?;
     let scratch = tempfile::tempdir_in(base)?;
@@ -832,40 +1000,43 @@ pub fn run(
         .to_string_lossy()
         .into_owned();
     for (variant, (config, overrides)) in variants.into_iter().enumerate() {
-        if cancel.is_cancelled() {
+        if control.cancel.load(Ordering::Acquire) {
             break;
         }
-        // The run's own copy of the title settings: the player's file is never changed.
-        let isolated = scratch.path().join(variant.to_string());
-        let ini = settings::path(&isolated);
+        let isolated_data = scratch.path().join(variant.to_string());
+        let ini = settings::path(&isolated_data);
         settings::atomic_write(&ini, title_settings.as_bytes())?;
-        let values = settings::load(&isolated)?;
-        let play = crate::process::benchmark_command(config.clone())?;
-        // A fixed folder: LARP_MODS_DIR is part of the pipeline warm manifest's
-        // identity, so a new path for every run would make the core rebuild
-        // every pipeline at startup instead of reusing the previous run's list.
-        let mods = base.join("benchmark-mods");
+        let values = settings::save(&isolated_data, &overrides)?;
+        let env = process::question_env(&config, &root)?;
+        let cache = root.join(process::run_cache_dir(&config));
         let mut warmed = false;
         for repeat in u8::from(!request.warmup)..=request.repeats {
-            if cancel.is_cancelled() {
+            if control.cancel.load(Ordering::Acquire) {
                 break;
             }
-            fs::create_dir_all(&mods)?;
-            clear_leftover_mod(&mods)?;
             let dir = tempfile::Builder::new()
                 .prefix("run-")
                 .tempdir_in(&history)?
                 .keep();
-            let mut runner = Command::new(package.join("virage.exe"));
-            let snapshot = settings_for_run(&mut runner, &play, &config, &values, &overrides);
-            isolate_mods(&mut runner, &mods);
+            let mut runner = process::command(package.join("virage.exe"));
+            let mut effective_overrides = overrides.clone();
+            if config.launch.resolution != "default" && config.launch.resolution != "current" {
+                effective_overrides.insert("resolution".into(), config.launch.resolution.clone());
+            }
+            let mut snapshot =
+                settings_for_run(&mut runner, &env, &config, &values, &effective_overrides);
             runner
                 .current_dir(&package)
                 .stdin(Stdio::null())
                 .stdout(File::create(dir.join("runner.log"))?)
                 .stderr(File::create(dir.join("runner-errors.log"))?)
+                .env("LIMBERDEV_LUA", "0")
+                .env("LIMBERDEV_NO_MODS", "1")
+                .envs(native.then_some((native_engine::SWITCH, "1")))
+                .env_remove("LIMBERDEV_BENCHMARK_DLL")
                 .env_remove("BENCHMARK_BOOT_FALLBACK")
-                .env_remove("VIRAGE_SCOUT")
+                .env_remove("VIRAGE_SCOUT");
+            runner
                 .arg("--track")
                 .arg(&track)
                 .arg("--executable")
@@ -877,11 +1048,32 @@ pub fn run(
                 .arg("--runs")
                 .arg(&dir)
                 .arg("--cache")
-                .arg(&config.paths.cache_dir)
-                .arg("--mods-dir")
-                .arg(&mods)
-                .args(["--env-prefix", "LARP_", "--startup-timeout", "900"])
-                .args(port_args(&play));
+                .arg(&cache)
+                .args([
+                    "--no-inject",
+                    "--load-dlls-env",
+                    "LIMBERDEV_BENCHMARK_DLL",
+                    "--env-prefix",
+                    "LIMBERDEV_",
+                    "--startup-timeout",
+                    "900",
+                    "--arg=--console",
+                ])
+                .arg(format!("--arg={}", config.launch.console));
+            if cfg!(debug_assertions) && std::env::var_os("LIMBERDEV_TEST_VIRAGE_LOAD").is_some() {
+                runner.args(["--max-background-cpu", "100", "--max-background-gpu", "100"]);
+            }
+            for (flag, value) in [
+                ("--stream-budget", config.launch.stream_budget),
+                ("--card-budget", config.launch.card_budget),
+            ] {
+                if let Some(value) = value {
+                    runner
+                        .arg(format!("--arg={flag}"))
+                        .arg(format!("--arg={value}"));
+                }
+            }
+            snapshot.insert("engine".into(), if native { native_engine::NATIVE } else { "usual" }.into());
             let mut meta = Metadata {
                 batch: batch.clone(),
                 variant,
@@ -891,481 +1083,45 @@ pub fn run(
                 started: now(),
                 duration: None,
                 track: request.track.clone(),
+                note: request.note.clone(),
                 status: "running".into(),
                 message: None,
                 settings: snapshot,
-                LimberDev: crate::updater::CURRENT_VERSION.to_owned(),
+                limberdev: crate::updater::CURRENT_VERSION.to_owned(),
                 virage: VERSION.to_owned(),
-                adapter: adapter.clone(),
+                adapter: None,
+                percentiles: None,
             };
-            execute_run(runner, cancel, &dir, &mut meta)?;
+            write_metadata(&dir, &meta)?;
+            let result = supervise(runner, control);
+            let saved = report(&dir);
+            meta.duration = Some(now().saturating_sub(meta.started));
+            if let Some((path, report)) = &saved {
+                meta.adapter = selected_adapter(&path.join("victory.log"));
+                meta.percentiles = percentiles(path, &report.passes);
+            }
+            if control.cancel.load(Ordering::Acquire) {
+                meta.status = "cancelled".into();
+            } else if let Err(error) = &result {
+                meta.status = "failed".into();
+                meta.message = Some(format!("{error:#}"));
+            } else if let Some((_, report)) = saved {
+                meta.status = match report.status.as_str() {
+                    "complete" | "contaminated" | "cancelled" => report.status,
+                    _ => "failed".into(),
+                };
+                meta.message = report.reason;
+            } else {
+                meta.status = "failed".into();
+                meta.message =
+                    Some("VIrage produced no report. See the run's runner-errors.log.".into());
+            }
             if meta.warmup {
                 warmed = meta.status == "complete";
             }
+            write_metadata(&dir, &meta)?;
+            result?;
         }
     }
     Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn run(_: &Path, _: &Config, _: &Request, _: &CancellationToken) -> Result<()> {
-    anyhow::bail!("VIrage requires Windows");
-}
-
-// Load VIrage's DLL without inheriting the player's executable-side mods.
-fn isolate_mods(runner: &mut Command, mods: &Path) {
-    runner
-        .env("LARP_MODS_DIR", mods)
-        .env("LARP_MODS_DIR_ONLY", "1")
-        .env("VISE_XINPUT_NO_BOOTSTRAP", "1")
-        .env_remove("LARP_NO_MODS");
-}
-
-/// VIrage refuses a mods folder that still holds its DLL. The core can keep
-/// it open for a moment after the previous run's game exits, so wait for it.
-fn clear_leftover_mod(mods: &Path) -> Result<()> {
-    let dll = mods.join("virage.dll");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    loop {
-        match fs::remove_file(&dll) {
-            Ok(()) => return Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) if std::time::Instant::now() >= deadline => {
-                anyhow::bail!("Cannot remove {}: {e}", dll.display())
-            }
-            Err(_) => std::thread::sleep(std::time::Duration::from_millis(500)),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_run_shows_the_video_memory_its_core_recorded() {
-        let run = tempfile::tempdir().unwrap();
-        assert!(vram(run.path()).is_none());
-        let data = run.path().join("20261225T000000Z-1").join("data");
-        let file = settings::path(&data).with_file_name("vram-observed.json");
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        let mut record = serde_json::to_value(crate::budget::vram::Settings::default()).unwrap();
-        record.as_object_mut().unwrap().extend(
-            serde_json::json!({
-                "schema": 1, "windows": 7, "gpu": "RTX 3070", "driverVersion": "1.2.3.4",
-                "peakUsedMb": 5930, "medianUsedMb": 5363, "medianBudgetMb": 7168,
-                "maxPressureLevel": 0, "overTargetSamples": 0, "totalSamples": 6030
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-        );
-        fs::write(&file, serde_json::to_vec(&record).unwrap()).unwrap();
-        let seen = vram(run.path()).unwrap();
-        assert_eq!((seen.peak_mb, seen.median_mb, seen.budget_mb), (5930, 5363, 7168));
-        fs::write(&file, b"{}").unwrap();
-        assert!(vram(run.path()).is_none());
-    }
-
-    #[test]
-    fn a_run_names_the_programs_that_kept_the_pc_busy() {
-        let run = tempfile::tempdir().unwrap();
-        assert!(busy(run.path(), 8).is_empty());
-        let dir = run.path().join("20261225T000000Z-1");
-        fs::create_dir_all(&dir).unwrap();
-        let look = |overloaded: bool, chrome: f64| {
-            serde_json::json!({
-                "phase": "preflight", "overloaded": overloaded, "background_cpu_percent": 20.0,
-                "top_cpu": [
-                    {"PercentProcessorTime": chrome, "Name": "chrome#2", "IDProcess": 1},
-                    {"PercentProcessorTime": 40.0, "Name": "chrome", "IDProcess": 2},
-                    {"PercentProcessorTime": 80.0, "Name": "obs64", "IDProcess": 3},
-                    {"PercentProcessorTime": 90.0, "Name": "WmiPrvSE#2", "IDProcess": 4},
-                    {"PercentProcessorTime": 1.0, "Name": "dwm", "IDProcess": 5}
-                ],
-                "top_gpu": []
-            })
-            .to_string()
-        };
-        let text = [look(false, 800.0), look(true, 40.0), "{".into(), look(true, 200.0)];
-        fs::write(dir.join("load.jsonl"), text.join("\n")).unwrap();
-        let seen: Vec<_> = busy(run.path(), 8).into_iter().map(|b| (b.name, b.percent)).collect();
-        assert_eq!(seen, [("chrome".to_owned(), 20), ("obs64".to_owned(), 10)]);
-    }
-
-    #[test]
-    fn runner_loads_only_the_benchmark_mods() {
-        let mut runner = Command::new("virage.exe");
-        runner
-            .env("LARP_NO_MODS", "1")
-            .env("LARP_MODS_DIR", "player");
-        isolate_mods(&mut runner, Path::new("benchmark-mods"));
-        assert_eq!(env_value(&runner, "LARP_MODS_DIR"), Some("benchmark-mods"));
-        assert_eq!(env_value(&runner, "LARP_MODS_DIR_ONLY"), Some("1"));
-        assert_eq!(env_value(&runner, "VISE_XINPUT_NO_BOOTSTRAP"), Some("1"));
-        assert!(
-            runner
-                .get_envs()
-                .any(|(key, value)| key == "LARP_NO_MODS" && value.is_none())
-        );
-    }
-
-    #[test]
-    fn cache_needs_nonempty_compiled_entries() {
-        for (folder, len) in [("shaders", 62), ("pipelines/blobs", 30)] {
-            let base = tempfile::tempdir().unwrap();
-            let root = base.path().join("cache");
-            assert!(!cache_ready(&root));
-            let shard = root.join(folder).join("af");
-            fs::create_dir_all(&shard).unwrap();
-            assert!(!cache_ready(&root));
-            fs::write(shard.join("pending.tmp"), "partial").unwrap();
-            let entry = shard.join("b".repeat(len));
-            fs::write(&entry, []).unwrap();
-            assert!(!cache_ready(&root));
-            fs::write(entry, "compiled").unwrap();
-            assert!(cache_ready(&root));
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn runner_exit_one_is_reported() {
-        let control = Control::default();
-        let mut command = Command::new("cmd.exe");
-        command.args(["/C", "exit", "1"]);
-        let error = supervise(command, &control.reset())
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("1"), "{error}");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn failed_warmup_stops_series_and_records_exit_code() {
-        let base = tempfile::tempdir().unwrap();
-        let history = base.path().join("benchmarks");
-        fs::create_dir(&history).unwrap();
-        let control = Control::default();
-        let result = (|| -> Result<()> {
-            for repeat in 0..=1 {
-                let dir = history.join(format!("run-{repeat}"));
-                fs::create_dir(&dir)?;
-                let mut meta = Metadata {
-                    batch: "test".into(),
-                    variant: 0,
-                    repeat,
-                    warmup: repeat == 0,
-                    warmed: false,
-                    started: now(),
-                    duration: None,
-                    track: "jason-house".into(),
-                    status: "running".into(),
-                    message: None,
-                    settings: Values::new(),
-                    LimberDev: "test".into(),
-                    virage: VERSION.into(),
-                    adapter: None,
-                };
-                let mut runner = Command::new("cmd.exe");
-                runner.args(["/C", "exit", "1"]);
-                execute_run(runner, &control.reset(), &dir, &mut meta)?;
-            }
-            Ok(())
-        })();
-        assert!(result.unwrap_err().to_string().contains("1"));
-        let history = overview(base.path(), &control, base.path());
-        assert_eq!(history.runs.len(), 1);
-        let warmup = &history.runs[0].meta;
-        assert!(warmup.warmup);
-        assert_eq!(warmup.status, "failed");
-        assert!(warmup.message.as_deref().unwrap().contains("1"));
-        assert!(
-            warmup
-                .message
-                .as_deref()
-                .unwrap()
-                .contains("runner-errors.log")
-        );
-        assert!(report::<Outcome>(&base.path().join("benchmarks/run-0")).is_none());
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn contaminated_exit_stops_the_series_and_keeps_the_reason() {
-        let error = contaminated_exit(r#""Background CPU load too high""#, 19);
-        assert!(error.contains("Background CPU load too high"), "{error}");
-        assert!(error.contains("19"), "{error}");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn contaminated_exit_three_explains_a_missing_reason() {
-        assert_eq!(contaminated_exit("null", 3), DISTURBED);
-        assert_eq!(contaminated_exit(r#""   ""#, 3), DISTURBED);
-    }
-
-    #[cfg(windows)]
-    fn contaminated_exit(reason: &str, code: u8) -> String {
-        let base = tempfile::tempdir().unwrap();
-        let history = base.path().join("benchmarks");
-        fs::create_dir(&history).unwrap();
-        let control = Control::default();
-        let result = (|| -> Result<()> {
-            for repeat in 1..=3 {
-                let dir = history.join(format!("run-{repeat}"));
-                fs::create_dir(&dir)?;
-                fs::write(
-                    dir.join("runner.cmd"),
-                    format!(
-                        "@echo off\r\nmkdir result\r\necho {{\"status\":\"contaminated\",\"reason\":{reason}}} >result\\run.json\r\nexit /b {code}\r\n"
-                    ),
-                )?;
-                let mut runner = Command::new("cmd.exe");
-                runner.current_dir(&dir).args(["/D", "/C", r".\runner.cmd"]);
-                let mut meta = Metadata {
-                    batch: "test".into(),
-                    variant: 0,
-                    repeat,
-                    warmup: false,
-                    warmed: false,
-                    started: now(),
-                    duration: None,
-                    track: "jason-house".into(),
-                    status: "running".into(),
-                    message: None,
-                    settings: Values::new(),
-                    LimberDev: "test".into(),
-                    virage: VERSION.into(),
-                    adapter: None,
-                };
-                execute_run(runner, &control.reset(), &dir, &mut meta)?;
-            }
-            Ok(())
-        })();
-        let error = result.unwrap_err().to_string();
-        let history = overview(base.path(), &control, base.path());
-        assert_eq!(history.runs.len(), 1);
-        assert_eq!(history.runs[0].meta.status, "contaminated");
-        assert_eq!(
-            history.runs[0].meta.message.as_deref(),
-            Some(error.as_str())
-        );
-        error
-    }
-
-    #[test]
-    fn only_existing_run_directories_can_be_managed() {
-        let base = tempfile::tempdir().unwrap();
-        let control = Control::default();
-        let run = base.path().join("benchmarks/run-1");
-        fs::create_dir_all(&run).unwrap();
-        for other in [base.path().join("foo"), base.path().join("benchmarks/a/b")] {
-            fs::create_dir_all(&other).unwrap();
-            fs::write(other.join("LimberDev.json"), "{}").unwrap();
-        }
-        for drive in 'A'..='Z' {
-            assert!(run_directory(base.path(), &format!(r"{drive}:\x")).is_err());
-        }
-        for id in ["../foo", "..", "a/b", "", "run-1"] {
-            assert!(run_directory(base.path(), id).is_err());
-            assert!(delete_run(base.path(), id, &control).is_err());
-        }
-        fs::write(run.join("LimberDev.json"), "{}").unwrap();
-        for id in [
-            "run-1/",
-            "run-1/.",
-            "run-1.",
-            "run-1 ",
-            r"run-1\",
-            "run-1:stream",
-        ] {
-            assert!(run_directory(base.path(), id).is_err());
-        }
-        assert_eq!(run_directory(base.path(), "run-1").unwrap(), run);
-        control.active.store(true, Ordering::Release);
-        assert!(delete_run(base.path(), "run-1", &control).is_err());
-        assert!(run.is_dir());
-        control.active.store(false, Ordering::Release);
-        delete_run(base.path(), "run-1", &control).unwrap();
-        assert!(!run.exists());
-    }
-
-    #[test]
-    fn installed_package_skips_download() {
-        let base = tempfile::tempdir().unwrap();
-        let package = base.path().join("benchmark-tools").join(PACKAGE);
-        fs::create_dir_all(package.join("tools")).unwrap();
-        for file in ["virage.exe", "tools/virage.dll", "manifest.json"] {
-            fs::write(package.join(file), []).unwrap();
-        }
-        let control = Control::default();
-        control.active.store(true, Ordering::Release);
-        let status = overview(base.path(), &control, base.path());
-        assert!(status.virage_installed && !status.downloading);
-        assert_eq!(
-            install(base.path(), &control.reset()).unwrap(),
-            Some(package)
-        );
-    }
-
-    #[test]
-    fn stop_interrupts_stalled_headers_and_partial_downloads() {
-        use std::{io::Read, net::TcpListener, sync::mpsc};
-        for partial in [false, true] {
-            let base = tempfile::tempdir().unwrap();
-            let control = Control::default();
-            let cancel = control.reset();
-            let server = TcpListener::bind("127.0.0.1:0").unwrap();
-            let request = reqwest::Client::builder()
-                .no_proxy()
-                .timeout(Duration::from_secs(10))
-                .build()
-                .unwrap()
-                .get(format!("http://{}", server.local_addr().unwrap()));
-            let (tx, rx) = mpsc::channel();
-            thread::scope(|scope| {
-                scope.spawn(|| {
-                    tx.send(download(request, &cancel, base.path())).unwrap();
-                });
-                let (mut socket, _) = server.accept().unwrap();
-                let mut buf = [0; 1024];
-                assert!(socket.read(&mut buf).unwrap() > 0);
-                if partial {
-                    socket
-                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 42\r\n\r\nx")
-                        .unwrap();
-                }
-                control.stop();
-                assert!(
-                    rx.recv_timeout(Duration::from_secs(2))
-                        .unwrap()
-                        .unwrap()
-                        .is_none()
-                );
-            });
-            assert_eq!(fs::read_dir(base.path()).unwrap().count(), 0);
-            assert!(install(base.path(), &cancel).unwrap().is_none());
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn explicit_cancellation_is_recorded_separately() {
-        let dir = tempfile::tempdir().unwrap();
-        let control = Control::default();
-        let cancel = control.reset();
-        control.stop();
-        let mut meta = Metadata {
-            batch: "test".into(),
-            variant: 0,
-            repeat: 0,
-            warmup: true,
-            warmed: false,
-            started: now(),
-            duration: None,
-            track: "jason-house".into(),
-            status: "running".into(),
-            message: None,
-            settings: Values::new(),
-            LimberDev: "test".into(),
-            virage: VERSION.into(),
-            adapter: None,
-        };
-        let mut runner = Command::new("cmd.exe");
-        runner.args(["/C", "exit", "1"]);
-        execute_run(runner, &cancel, dir.path(), &mut meta).unwrap();
-        let saved: Metadata = read_json(&dir.path().join("LimberDev.json")).unwrap();
-        assert_eq!(saved.status, "cancelled");
-        assert!(saved.message.is_none());
-    }
-
-    #[test]
-    fn uncapped_runs_use_the_numeric_cap_and_never_generate_frames() {
-        let mut base = Config::default();
-        base.launch.vsync = true;
-        let values = Values::from([("frame_pacing".into(), "on".into())]);
-        let (config, overrides) = variant_config(&base, None, true).unwrap();
-        assert!(!config.launch.vsync);
-        let mut runner = Command::new("virage.exe");
-        let snapshot = settings_for_run(
-            &mut runner,
-            Command::new("LimberDev.exe").env("LARP_XESS_FG", "3"),
-            &config,
-            &values,
-            &overrides,
-        );
-        assert_eq!(env_value(&runner, "LARP_XESS_FG"), Some("0"));
-        assert_eq!(snapshot["vsync"], "off");
-        assert_eq!(snapshot["frame_pacing"], "off");
-        assert_eq!(env_value(&runner, "LARP_FRAME_PACING"), Some("off"));
-        assert_eq!(snapshot["frame_rate"], "unlimited");
-        assert_eq!(snapshot["frame_generation"], "off");
-        assert_eq!(env_value(&runner, "LARP_FRAME_RATE"), Some("1000"));
-        assert_eq!(env_value(&runner, "LARP_FRAME_GENERATION"), Some("off"));
-
-        let (config, overrides) = variant_config(&base, None, false).unwrap();
-        assert!(config.launch.vsync);
-        let mut runner = Command::new("virage.exe");
-        let snapshot = settings_for_run(
-            &mut runner,
-            &Command::new("LimberDev.exe"),
-            &config,
-            &values,
-            &overrides,
-        );
-        assert_eq!(snapshot["vsync"], "on");
-        assert_eq!(snapshot["frame_pacing"], "on");
-        assert_eq!(env_value(&runner, "LARP_FRAME_PACING"), None);
-        assert_eq!(env_value(&runner, "LARP_FRAME_RATE"), None);
-    }
-
-    #[test]
-    fn the_core_arguments_reach_virage_without_the_title_arguments() {
-        let mut play = Command::new("LimberDev.exe");
-        play.args([
-            "run",
-            "game.exe",
-            "--execute",
-            "--console",
-            "series-x",
-            "--",
-            "-skipToIIS",
-        ]);
-        assert_eq!(port_args(&play), ["--arg=--console", "--arg=series-x"]);
-    }
-
-    #[test]
-    fn the_upscaler_mode_reaches_the_core_as_its_render_scale() {
-        assert_eq!(launch_value("upscaler_mode", "performance"), "0.5");
-        assert_eq!(launch_value("upscaler", "dlss"), "dlss");
-    }
-
-    #[test]
-    fn a_variant_changes_only_what_it_names() {
-        let variant = Variant {
-            resolution: "current".into(),
-            profile: "series-x".into(),
-            upscaler: "dlss".into(),
-            upscaler_mode: "current".into(),
-            texture_detail: "current".into(),
-        };
-        let (config, overrides) =
-            variant_config(&Config::default(), Some(&variant), false).unwrap();
-        assert_eq!(config.launch.console, "series-x");
-        assert_eq!(overrides.get("upscaler").map(String::as_str), Some("dlss"));
-        assert!(!overrides.contains_key("upscaler_mode"));
-        assert!(!overrides.contains_key("frame_rate"));
-    }
-
-    #[test]
-    #[ignore = "Downloads VIrage from GitHub"]
-    fn the_published_package_installs() {
-        let base = tempfile::tempdir().unwrap();
-        let installed = install(base.path(), &CancellationToken::new()).unwrap().unwrap();
-        assert!(complete(&installed));
-        for track in TRACKS {
-            assert!(["tracks", "tracks/zones"].iter().any(|dir| installed.join(dir).join(format!("{track}.toml")).is_file()), "{track}");
-        }
-    }
 }

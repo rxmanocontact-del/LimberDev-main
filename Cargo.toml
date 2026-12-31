@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "2.2.6"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
@@ -11,23 +11,27 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
-larp-core = { path = "crates/larp-core" }
-larp-pe = { path = "crates/larp-pe" }
-larp-loader = { path = "crates/larp-loader" }
-larp-hle = { path = "crates/larp-hle" }
-larp-gpu = { path = "crates/larp-gpu" }
-larp-shader = { path = "crates/larp-shader" }
-larp-formats = { path = "crates/larp-formats" }
-larp-pipeline = { path = "crates/larp-pipeline" }
-larp-game = { path = "crates/larp-game" }
-larp-tracy = { path = "crates/larp-tracy" }
-larp-ultrawide = { path = "crates/larp-ultrawide" }
-larp-deflate = { path = "crates/larp-deflate" }
-larp-opus = { path = "crates/larp-opus" }
+limberdev-core = { path = "crates/limberdev-core" }
+limberdev-pe = { path = "crates/limberdev-pe" }
+limberdev-loader = { path = "crates/limberdev-loader" }
+limberdev-hle = { path = "crates/limberdev-hle" }
+limberdev-gpu = { path = "crates/limberdev-gpu" }
+limberdev-shader = { path = "crates/limberdev-shader" }
+limberdev-formats = { path = "crates/limberdev-formats" }
+limberdev-pipeline = { path = "crates/limberdev-pipeline" }
+limberdev-game = { path = "crates/limberdev-game" }
+limberdev-sooner = { path = "crates/limberdev-sooner" }
+limberdev-time-left = { path = "crates/limberdev-time-left" }
+limberdev-tracy = { path = "crates/limberdev-tracy" }
+limberdev-ultrawide = { path = "crates/limberdev-ultrawide" }
+limberdev-wide = { path = "crates/limberdev-wide" }
+limberdev-menu = { path = "crates/limberdev-menu" }
+limberdev-lua = { path = "crates/limberdev-lua" }
+limberdev-mp = { path = "crates/limberdev-mp" }
+limberdev-mp-relay = { path = "crates/limberdev-mp-relay" }
+limberdev-coop = { path = "crates/limberdev-coop" }
 
 # External crates
-# BCPack, AVX2 with scalar fallback (MIT OR Apache-2.0). Verify cache parity before updating.
-fast-bcpack = "=0.2.0"
 anyhow = "1.0.104"
 thiserror = "2.0.21"
 clap = { version = "4.6.9", features = ["derive"] }
@@ -43,16 +47,34 @@ memchr = "2.8.3"
 iced-x86 = { version = "1.22.0", default-features = false, features = ["std", "decoder", "instr_info"] }
 # SIMD-accelerated pure-Rust zlib/deflate (Zlib license, runtime AVX2/SSE4.2 dispatch).
 zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
+# BCPack decoding of the dstorage threads, beside our own decoder
+# (`LIMBERDEV_FAST_BCPACK`; MIT or Apache-2.0). Pinned: its version is part of
+# the decoded-result store's identity (`dstorage/store.rs`).
+fast-bcpack = "=0.2.0"
+# One-shot zlib inflate of the dstorage threads when the output bound is
+# known (`LIMBERDEV_LIBDEFLATE`; Apache-2.0, libdeflate built from C with `cc`).
+libdeflater = "=1.27.1"
+# Its C functions, for output that is not initialised (`dstorage/inflate_cache.rs`).
+libdeflate-sys = "=1.27.1"
+# The Lua modding API (`crates/limberdev-lua`): Lua 5.4 built from source (MIT).
+mlua = { version = "0.12.3", features = ["lua54", "vendored"] }
+tempfile = "3.27.0"
 walkdir = "2.5.1"
 # Opus decoding for the console's audio decoder (BSD-3-Clause, pure Rust).
 opus-pure = "0.2.4"
-# The `larp` binary's global allocator (MIT; Microsoft's mimalloc, built
+# The `limberdev` binary's global allocator (MIT; Microsoft's mimalloc, built
 # from C++ source with the host compiler, no malloc override).
-mimalloc = { version = "0.1.52", default-features = false }
+mimalloc = { version = "3.7.3", default-features = false }
+# The F1 menu's built-in face (`limberdev-menu`, `embedded.rs`): TrueType outlines rasterised by `ab_glyph`
+# (Apache-2.0), a WOFF2 file inflated by `brotli-decompressor` (BSD-3-Clause or MIT).
+ab_glyph = "0.2.32"
+brotli-decompressor = "6.4.2"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
+# `pgo_gen`: the instrumented build of `scripts/build_dist_pgo.ps1`.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(pgo_gen)'] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
@@ -73,18 +95,28 @@ opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"
-# Whole-program Fat LTO across crates (`larp-hle` <-> `larp-gpu` hot path).
+# Across crates: every title call enters `limberdev-hle` and crosses into
+# `limberdev-gpu`, and without this nothing is inlined over that line.
+lto = "thin"
+
+# The development build: release code generation plus the `diagnostics`
+# feature (`cargo build --profile diag -p limberdev --features diagnostics`),
+# kept in its own folder so it does not evict the plain release build.
+# The build shipped to players (`cargo build --profile dist -p limberdev`):
+# release code generation with full LTO over one codegen unit, so calls
+# from `limberdev-hle` into `limberdev-gpu` can be inlined across the whole
+# program. Slower to build, so tests, A/B runs and iteration keep `release`.
+# A release may add PGO on top (scripts/build_dist_pgo.ps1).
+[profile.dist]
+inherits = "release"
 lto = "fat"
 codegen-units = 1
 
-# The development build: release code generation plus the `diagnostics`
-# feature (`cargo build --profile diag -p larp --features diagnostics`),
-# kept in its own folder so it does not evict the plain release build.
 [profile.diag]
 inherits = "release"
 
 # The profiling build: release code generation plus the `tracy` feature
-# (`cargo build --profile tracy -p larp --features tracy`), in its own
+# (`cargo build --profile tracy -p limberdev --features tracy`), in its own
 # folder beside release and diag.
 [profile.tracy]
 inherits = "release"

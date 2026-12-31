@@ -32,7 +32,7 @@
 // - Slots. Each table entry's slot is read from its list (t252) once, with its heap index and, for a raw view, its
 //   shift (t253), at the nearest point that dominates every use (in the innermost block that holds the uses, before
 //   the statement that holds the first), and the handle is used again at the console's reads of the entry; the list
-//   does not change within a dispatch (larp-gpu draw.rs, table_lists): 15 entries (slot_T<n>_<k>, the descriptor
+//   does not change within a dispatch (limberdev-gpu draw.rs, table_lists): 15 entries (slot_T<n>_<k>, the descriptor
 //   at byte 0x<k> of T<n>), T5 +0x0, 0x40, 0x80, 0xa0, 0xe0, 0x100, 0x120, 0x140, 0x160, 0x180, 0x1c0 (each loaded
 //   once by the console code, `s_load_dwordx4` at 0x60, 0x28, 0x30c, 0x13c, 0xb4, 0x36b4, 0x2efc, 0x367c, 0x3590,
 //   0x3598, 0x274) and T4 +0xe0, 0x260, 0x380, 0xec0 (0xac, 0x614, 0x3f0, 0x30a8). The translation read the slots 41
@@ -203,6 +203,16 @@
 // - As f22a's: the resources' register numbers, the record bits' meaning, which scenes T5 +0x60 and +0xc0 are, and
 //   whether the order-dependent accumulator values (ties, v19's bit 31) differ visibly under a host traversal.
 
+// Two-query facing walk: Adapted from another port (GPL-3.0-or-later; docs/credits.md).
+#include "view_heap_layout.hlsli"
+// The atomics of the title's typed buffers, typed ones on an Intel card.
+#ifndef LIMBERDEV_RAW_ATOMICS
+#define LIMBERDEV_RAW_ATOMICS 1
+#endif
+#include "heap_atomics.hlsli"
+
+#include "facing_walk.hlsli"
+
 static uint _583;
 
 ByteAddressBuffer table_lists : register(t252, space1);
@@ -248,7 +258,7 @@ void comp_main()
     // them), `view_` its heap index, `shift_` its raw view's shift (t253), `base_` a constant view's byte offset in
     // the heap view where its constants lie in place.
     uint slot_T5_40 = table_lists.Load<uint>(((_78 + 64u) >> 5u) << 2u);
-    uint view_T5_40 = min(slot_T5_40, 999999u);
+    uint view_T5_40 = min(slot_T5_40, NULL_SLOT);
     // A word read at the same index for the whole wave (`buffer_load_format_x` at 0x38: descriptor s[0:3], index v5 = s8
     // at 0x24), which the console takes into s6 (`v_readfirstlane_b32` at 0x48).
     uint _103 = asuint(heap_Buffer_float4(view_T5_40).Load(min((gl_WorkGroupID.x + asuint(_43_m0[2u]).x), 134217727u)).x);
@@ -257,7 +267,7 @@ void comp_main()
     if (((_103 >> 27u) + 4294967295u) >= _72)
     {
         uint slot_T5_0 = table_lists.Load<uint>((_78 >> 5u) << 2u);
-        uint view_T5_0 = min(slot_T5_0, 999999u);
+        uint view_T5_0 = min(slot_T5_0, NULL_SLOT);
         uint _129 = asuint(heap_Buffer_float4(view_T5_0).Load(min(((_103 & 134217727u) + _72), 134217727u)).x);
         _134 = _129 >> 16u;
         _135 = 65535u & _129;
@@ -272,11 +282,11 @@ void comp_main()
     {
         uint _173 = (_135 << 7u) + _134;
         uint slot_T4_e0 = table_lists.Load<uint>(((_110 + 224u) >> 5u) << 2u);
-        uint view_T4_e0 = min(slot_T4_e0, 999999u);
+        uint view_T4_e0 = min(slot_T4_e0, NULL_SLOT);
         uint _177 = asuint(heap_Buffer_float4(view_T4_e0).Load(_173).x);
         uint _178 = _135 * 12u;
         uint slot_T5_e0 = table_lists.Load<uint>(((_78 + 224u) >> 5u) << 2u);
-        uint view_T5_e0 = min(slot_T5_e0, 999999u);
+        uint view_T5_e0 = min(slot_T5_e0, NULL_SLOT);
         uint shift_T5_e0 = view_shifts.Load<uint>((min((min(slot_T5_e0, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0);
         uint _180 = _178 + shift_T5_e0;
         uint _184 = _180 >> 2u;
@@ -323,7 +333,7 @@ void comp_main()
             float _236 = 0.5f + float((_197 >> 13u) & 8191u);
             float _238 = 0.5f + float(8191u & _197);
             uint slot_T5_a0 = table_lists.Load<uint>(((_78 + 160u) >> 5u) << 2u);
-            uint view_T5_a0 = min(slot_T5_a0, 999999u);
+            uint view_T5_a0 = min(slot_T5_a0, NULL_SLOT);
             uint shift_T5_a0 = view_shifts.Load<uint>((min((min(slot_T5_a0, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0);
             uint _239 = 76u + shift_T5_a0;
             float _247 = asfloat(heap_ByteAddressBuffer(view_T5_a0).Load<uint>(_239));
@@ -398,7 +408,7 @@ void comp_main()
             uint _547;
             uint slot_T5_1c0 = table_lists.Load<uint>(((_78 + 448u) >> 5u) << 2u);
             bool inplace_T5_1c0 = (slot_T5_1c0 >> 31u) != 0u;
-            uint view_T5_1c0 = min((inplace_T5_1c0 ? 606783u : slot_T5_1c0), 999999u);
+            uint view_T5_1c0 = min((inplace_T5_1c0 ? HEAP_VIEW_SLOT : slot_T5_1c0), NULL_SLOT);
             uint base_T5_1c0 = inplace_T5_1c0 ? (slot_T5_1c0 << 4u) : 0u;
             if (_420 ? (!_475) : true)
             {
@@ -407,7 +417,7 @@ void comp_main()
             else
             {
                 uint slot_T5_80 = table_lists.Load<uint>(((_78 + 128u) >> 5u) << 2u);
-                uint view_T5_80 = min(slot_T5_80, 999999u);
+                uint view_T5_80 = min(slot_T5_80, NULL_SLOT);
                 float4 _492 = heap_Buffer_float4(view_T5_80).Load(_173);
                 float _493 = _492.x;
                 uint _517 = min((base_T5_1c0 + 272u), 2147483584u) >> 2u;
@@ -456,7 +466,7 @@ void comp_main()
             float _657 = mad(_558, _473, _350) + asfloat(_625);
             uint _658 = asuint(_657);
             uint slot_T4_380 = table_lists.Load<uint>(((_110 + 896u) >> 5u) << 2u);
-            uint view_T4_380 = min(slot_T4_380, 999999u);
+            uint view_T4_380 = min(slot_T4_380, NULL_SLOT);
             uint shift_T4_380 = view_shifts.Load<uint>((min((min(slot_T4_380, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0);
             uint _661 = 1200u + shift_T4_380;
             uint _670 = 1204u + shift_T4_380;
@@ -644,7 +654,7 @@ void comp_main()
                 bool _3317;
                 bool _3591;
                 uint slot_T4_260 = table_lists.Load<uint>(((_110 + 608u) >> 5u) << 2u);
-                uint view_T4_260 = min(slot_T4_260, 999999u);
+                uint view_T4_260 = min(slot_T4_260, NULL_SLOT);
                 uint shift_T4_260 = view_shifts.Load<uint>((min((min(slot_T4_260, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0);
                 if ((((3u >> _953) & 1u) != 0u) || ((((3u >> _975) & 1u) != 0u) || (((3u >> _997) & 1u) != 0u)))
                 {
@@ -1362,14 +1372,24 @@ void comp_main()
                         {
                             _47[(countbits((WaveGetLaneIndex() >= 32u) ? 4294967295u : ((1u << (WaveGetLaneIndex() & 31u)) - 1u)) << 2u) >> 2u] = 4294967295u;
                             bool _1445 = (((((!(isnan(_651) || isnan(_651))) && (!(isnan(_654) || isnan(_654)))) && (!(isnan(_657) || isnan(_657)))) && (!(isnan(_457) || isnan(_457)))) && (!(isnan(_468) || isnan(_468)))) && (!(isnan(_473) || isnan(_473)));
-                            if (_1445)
+                            // Facing walk (facing_walk.hlsli): two opaque queries; the walk runs only for the lanes they do not answer.
+                            // F is read only as X > F and B < F, on a hit or a capped lane; X = 0.001 + cb +448.w (_1526).
+                            bool cap_ok2 = _cap >= 65535u;
+                            float x2 = 0.001000000047497451305389404296875f + asfloat(heap_ByteAddressBuffer(view_T5_1c0).Load<uint>(((min((base_T5_1c0 + 448u), 2147483584u) >> 2u) + 3u) * 4 + 0));
+                            FacingFast ff2 = facing_walk_needed();
+                            if (_1445 && cap_ok2)
+                            {
+                                ff2 = facing_fast(_37, float3(_651, _654, _657), float3(_457, _468, _473), 10000.0f, 1176256512u, true, facing_band_end(x2, 1176256512u, 10000.0f), false);
+                            }
+                            bool walk2 = facing_walks(_1445, ff2);
+                            if (walk2)
                             {
                                 RayDesc _7ident = {float3(_651, _654, _657), 0.0f, float3(_457, _468, _473), 10000.0f};
                                 // Site 2 (console entry 0x1818): structure view 1, flags RAY_FLAG_FORCE_NON_OPAQUE, mask 0xff; its candidate body runs in the Proceed() loop; told by the diagnostics build's counters.
                                 _1416.TraceRayInline(_37, 2u, 255u, _7ident);
                             }
                             uint _1451;
-                            _1451 = 1176256512u;
+                            _1451 = facing_front0(ff2, 1176256512u);
                             uint _1452;
                             bool _3323;
                             bool _3592;
@@ -1379,7 +1399,7 @@ void comp_main()
                             for (;;)
                             {
                                 bool _1454;
-                                if (_1445)
+                                if (walk2)
                                 {
                                     bool _1453 = _1416.Proceed();
                                     _1454 = _1453;
@@ -1427,12 +1447,17 @@ void comp_main()
                             {
                                 bool _1481;
                                 float _1482;
-                                if (_1445)
+                                if (walk2)
                                 {
                                     uint _1478 = _1416.CommittedStatus();
                                     float _1480 = _1416.CommittedRayT();
                                     _1481 = _1478 == 1u;
                                     _1482 = _1480;
+                                }
+                                else if (_1445)
+                                {
+                                    _1481 = ff2.hit;
+                                    _1482 = ff2.t;
                                 }
                                 else
                                 {
@@ -1539,14 +1564,24 @@ void comp_main()
                             {
                                 _47[(countbits((WaveGetLaneIndex() >= 32u) ? 4294967295u : ((1u << (WaveGetLaneIndex() & 31u)) - 1u)) << 2u) >> 2u] = 4294967295u;
                                 bool _1635 = (((((!(isnan(_651) || isnan(_651))) && (!(isnan(_654) || isnan(_654)))) && (!(isnan(_657) || isnan(_657)))) && (!(isnan(_457) || isnan(_457)))) && (!(isnan(_468) || isnan(_468)))) && (!(isnan(_473) || isnan(_473)));
-                                if (_1635)
+                                // Facing walk (facing_walk.hlsli): two opaque queries; the walk runs only for the lanes they do not answer.
+                                // F is read only as X > F and B < F, on a hit or a capped lane; X = cb +448.w + asfloat(_1371) (_1679).
+                                bool cap_ok3 = _cap >= 65535u;
+                                float x3 = asfloat(heap_ByteAddressBuffer(view_T5_1c0).Load<uint>(((min((base_T5_1c0 + 448u), 2147483584u) >> 2u) + 3u) * 4 + 0)) + asfloat(_1371);
+                                FacingFast ff3 = facing_walk_needed();
+                                if (_1635 && cap_ok3)
+                                {
+                                    ff3 = facing_fast(_37, float3(_651, _654, _657), float3(_457, _468, _473), 10000.0f, 1176256512u, true, facing_band_end(x3, 1176256512u, 10000.0f), false);
+                                }
+                                bool walk3 = facing_walks(_1635, ff3);
+                                if (walk3)
                                 {
                                     RayDesc _8ident = {float3(_651, _654, _657), 0.0f, float3(_457, _468, _473), 10000.0f};
                                     // Site 3 (console entry 0x2200): structure view 1, flags RAY_FLAG_FORCE_NON_OPAQUE, mask 0xff; its candidate body runs in the Proceed() loop; told by the diagnostics build's counters.
                                     _1606.TraceRayInline(_37, 2u, 255u, _8ident);
                                 }
                                 uint _1640;
-                                _1640 = 1176256512u;
+                                _1640 = facing_front0(ff3, 1176256512u);
                                 uint _1641;
                                 bool _3327;
                                 bool _3595;
@@ -1556,7 +1591,7 @@ void comp_main()
                                 for (;;)
                                 {
                                     bool _1643;
-                                    if (_1635)
+                                    if (walk3)
                                     {
                                         bool _1642 = _1606.Proceed();
                                         _1643 = _1642;
@@ -1600,12 +1635,17 @@ void comp_main()
                                 {
                                     bool _1649;
                                     float _1650;
-                                    if (_1635)
+                                    if (walk3)
                                     {
                                         uint _1646 = _1606.CommittedStatus();
                                         float _1648 = _1606.CommittedRayT();
                                         _1649 = _1646 == 1u;
                                         _1650 = _1648;
+                                    }
+                                    else if (_1635)
+                                    {
+                                        _1649 = ff3.hit;
+                                        _1650 = ff3.t;
                                     }
                                     else
                                     {
@@ -2111,7 +2151,7 @@ void comp_main()
                                         if (4294967295u != _1942)
                                         {
                                             uint slot_T5_120 = table_lists.Load<uint>(((_78 + 288u) >> 5u) << 2u);
-                                            uint view_T5_120 = min(slot_T5_120, 999999u);
+                                            uint view_T5_120 = min(slot_T5_120, NULL_SLOT);
                                             heap_RWBuffer_float4(view_T5_120)[min((((_1938 + (((_1896 * uint(float(_1811))) * _1896) * _1906)) + (_1906 * _1940)) + ((_1906 * _1942) * _1896)), 134217727u)] = 8.9683101716788292539118693330555e-44f.xxxx;
                                         }
                                     }
@@ -2325,7 +2365,7 @@ void comp_main()
                                                     _2466 = _2393 <= _2464;
                                                     _2468 = _2463 || (_2465 || _2466);
                                                     uint slot_T4_ec0 = table_lists.Load<uint>(((_110 + 3776u) >> 5u) << 2u);
-                                                    uint view_T4_ec0 = min(slot_T4_ec0, 999999u);
+                                                    uint view_T4_ec0 = min(slot_T4_ec0, NULL_SLOT);
                                                     if (!_2468)
                                                     {
                                                         if (int(4294967295u) < int((_2450 | _2464) | _2451))
@@ -2774,12 +2814,12 @@ void comp_main()
         float _3007 = 2047.0f * _3006;
         uint _3062 = (_173 << 1u) + _173;
         uint slot_T5_160 = table_lists.Load<uint>(((_78 + 352u) >> 5u) << 2u);
-        uint view_T5_160 = min(slot_T5_160, 999999u);
+        uint view_T5_160 = min(slot_T5_160, NULL_SLOT);
         heap_RWBuffer_float4(view_T5_160)[_3062] = asfloat((((_2927 << 27u) | ((0u != _2936) ? 32768u : 0u)) | (uint((_3001 == 0.0f) ? 0.0f : _3002) << 16u)) | (32767u & ((_2925 & 4294901760u) | ((((_2949 > 2139095040u) ? (((_2949 >> 13u) & 1023u) | 32256u) : ((_2949 < 947912704u) ? (_2974 + (((_2973 >> _2975) & 1u) & (uint((_2973 & ((1u << _2975) - 1u)) != 0u) | (_2974 & 1u)))) : ((_2949 == 2139095040u) ? 31744u : ((_2957 >= 31744u) ? 31744u : _2957)))) | ((_2935 >> 16u) & 32768u)) & 65535u)))).xxxx;
         heap_RWBuffer_float4(view_T5_160)[1u + _3062] = asfloat(((130048u & (_2929 << 10u)) | (_2930 << 17u)) | (1023u & _2928)).xxxx;
         heap_RWBuffer_float4(view_T5_160)[2u + _3062] = asfloat((((((0u != _2938) ? 268435456u : 0u) | ((0u != _2933) ? 1073741824u : 0u)) | ((0u != _2939) ? 2147483648u : 0u)) | uint((_3006 == 0.0f) ? 0.0f : _3007)) | (268433408u & (_2932 << 11u))).xxxx;
         uint slot_T5_180 = table_lists.Load<uint>(((_78 + 384u) >> 5u) << 2u);
-        uint view_T5_180 = min(slot_T5_180, 999999u);
+        uint view_T5_180 = min(slot_T5_180, NULL_SLOT);
         heap_RWBuffer_float4(view_T5_180)[_173] = asfloat(_2926).xxxx;
         _3080 = _2937;
     }
@@ -2791,11 +2831,11 @@ void comp_main()
     if (_3081)
     {
         uint slot_T5_140 = table_lists.Load<uint>(((_78 + 320u) >> 5u) << 2u);
-        uint view_T5_140 = min(slot_T5_140, 999999u);
+        uint view_T5_140 = min(slot_T5_140, NULL_SLOT);
         heap_RWBuffer_float4(view_T5_140)[(_135 << 7u) + _134] = asfloat(_3080).xxxx;
     }
     uint slot_T5_100 = table_lists.Load<uint>(((_78 + 256u) >> 5u) << 2u);
-    uint view_T5_100 = min(slot_T5_100, 999999u);
+    uint view_T5_100 = min(slot_T5_100, NULL_SLOT);
     uint shift_T5_100 = view_shifts.Load<uint>((min((min(slot_T5_100, 2097151u) << 2u), 2147483584u) >> 2u) * 4 + 0);
     uint _3108;
     uint _3105 = 0u;
@@ -2817,7 +2857,7 @@ void comp_main()
                     uint _3128 = _3110 * 4u;
                     uint _3142 = _3128 + shift_T5_100;
                     uint _3151;
-                    heap_RWByteAddressBuffer(view_T5_100).InterlockedAdd((min(((_3142 < shift_T5_100) ? _3128 : _3142), 2147483584u) >> 2u) * 4 + 0, _3116, _3151);
+                    HEAP_ATOMICS(heap_RWByteAddressBuffer, view_T5_100).InterlockedAdd((min(((_3142 < shift_T5_100) ? _3128 : _3142), 2147483584u) >> 2u) * 4 + 0, _3116, _3151);
                 }
             }
             _3108 = 1u ^ uint(_3111);

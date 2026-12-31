@@ -3,12 +3,43 @@
 version = 4
 
 [[package]]
+name = "ab_glyph"
+version = "0.2.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+dependencies = [
+ "ab_glyph_rasterizer",
+ "owned_ttf_parser",
+]
+
+[[package]]
+name = "ab_glyph_rasterizer"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "alloc-no-stdlib"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a"
+
+[[package]]
+name = "alloc-stdlib"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5c1865780388bfa186411ab5f247819487fc4864c6e9c3106611fa347586e1"
+dependencies = [
+ "alloc-no-stdlib",
 ]
 
 [[package]]
@@ -24,6 +55,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
+name = "autocfg"
+version = "1.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
+
+[[package]]
+name = "bitflags"
+version = "2.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+
+[[package]]
 name = "blake3"
 version = "1.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -34,6 +77,26 @@ dependencies = [
  "cfg-if",
  "constant_time_eq",
  "cpufeatures",
+]
+
+[[package]]
+name = "brotli-decompressor"
+version = "6.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968e28b51837a735d00f25c8d10cca6ab376cec4813a65bb8eab1bbce97502c2"
+dependencies = [
+ "alloc-no-stdlib",
+ "alloc-stdlib",
+]
+
+[[package]]
+name = "bstr"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214"
+dependencies = [
+ "memchr",
+ "serde_core",
 ]
 
 [[package]]
@@ -68,6 +131,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "either"
+version = "1.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
+
+[[package]]
 name = "fast-bcpack"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -95,77 +164,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "hustler-game"
-version = "0.1.0"
+name = "getrandom"
+version = "0.2.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
- "blake3",
- "hustler-pc",
- "mimalloc",
-]
-
-[[package]]
-name = "hustler-input"
-version = "0.1.0"
-dependencies = [
- "larp-core",
- "larp-game",
- "larp-loader",
- "larp-pe",
- "tracing",
- "windows",
- "windows-sys",
-]
-
-[[package]]
-name = "hustler-packtool"
-version = "0.1.0"
-dependencies = [
- "blake3",
-]
-
-[[package]]
-name = "hustler-pc"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "hustler-input",
- "hustler-sound",
- "larp-core",
- "larp-deflate",
- "larp-formats",
- "larp-game",
- "larp-loader",
- "larp-pe",
- "memchr",
- "tracing",
- "windows",
- "windows-sys",
- "zlib-rs",
-]
-
-[[package]]
-name = "hustler-shadermaker"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "larp-game",
- "larp-gpu",
- "memchr",
- "windows-sys",
- "zlib-rs",
-]
-
-[[package]]
-name = "hustler-sound"
-version = "0.1.0"
-dependencies = [
- "larp-formats",
- "larp-loader",
- "larp-opus",
- "larp-pe",
- "tracing",
- "windows",
- "windows-core",
+ "cfg-if",
+ "libc",
+ "wasi",
 ]
 
 [[package]]
@@ -178,7 +184,136 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-core"
+name = "lazy_static"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "limberdev-coop"
+version = "2.2.6"
+dependencies = [
+ "anyhow",
+ "limberdev-core",
+ "limberdev-invite",
+ "limberdev-loader",
+ "limberdev-mp",
+ "limberdev-mp-relay",
+ "tracing",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-core"
+version = "2.2.6"
+dependencies = [
+ "anyhow",
+ "thiserror",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "limberdev-formats"
+version = "2.2.6"
+dependencies = [
+ "fast-bcpack",
+ "tracing",
+]
+
+[[package]]
+name = "limberdev-game"
+version = "2.2.6"
+dependencies = [
+ "limberdev-core",
+ "limberdev-formats",
+ "limberdev-loader",
+ "memchr",
+ "thiserror",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "limberdev-invite"
+version = "2.2.6"
+dependencies = [
+ "ring",
+]
+
+[[package]]
+name = "limberdev-loader"
+version = "2.2.6"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "iced-x86",
+ "limberdev-core",
+ "limberdev-pe",
+ "limberdev-tracy",
+ "thiserror",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-lua"
+version = "2.2.6"
+dependencies = [
+ "limberdev-menu",
+ "mlua",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-menu"
+version = "2.2.6"
+dependencies = [
+ "ab_glyph",
+ "brotli-decompressor",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "limberdev-mp"
+version = "2.2.6"
+
+[[package]]
+name = "limberdev-mp-relay"
+version = "2.2.6"
+dependencies = [
+ "limberdev-mp",
+]
+
+[[package]]
+name = "limberdev-native"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "limberdev-native-core",
+ "limberdev-native-pc",
+ "limberdev-native-recipes",
+ "limberdev-time-left",
+ "mimalloc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-native-archive"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "limberdev-native-shader",
+ "memchr",
+ "zlib-rs",
+]
+
+[[package]]
+name = "limberdev-native-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -188,75 +323,148 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-deflate"
+name = "limberdev-native-deflate"
 version = "0.1.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
-name = "larp-formats"
+name = "limberdev-native-formats"
 version = "0.1.0"
 dependencies = [
  "fast-bcpack",
 ]
 
 [[package]]
-name = "larp-game"
+name = "limberdev-native-game"
 version = "0.1.0"
 dependencies = [
- "larp-core",
- "larp-formats",
- "larp-loader",
+ "limberdev-game",
+ "limberdev-native-core",
+ "limberdev-native-formats",
+ "limberdev-native-loader",
  "memchr",
  "thiserror",
  "tracing",
- "windows-sys",
+ "windows-sys 0.61.2",
  "zlib-rs",
 ]
 
 [[package]]
-name = "larp-gpu"
+name = "limberdev-native-grips"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "blake3",
- "cc",
- "larp-formats",
- "larp-pipeline",
- "larp-shader",
- "larp-tracy",
- "smallvec",
  "tracing",
- "windows",
- "windows-sys",
- "zlib-rs",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
-name = "larp-loader"
+name = "limberdev-native-input"
+version = "0.1.0"
+dependencies = [
+ "limberdev-native-core",
+ "limberdev-native-game",
+ "limberdev-native-grips",
+ "limberdev-native-loader",
+ "limberdev-native-pe",
+ "opus-pure",
+ "tracing",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-native-loader"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "blake3",
  "iced-x86",
- "larp-core",
- "larp-pe",
- "larp-tracy",
+ "limberdev-native-core",
+ "limberdev-native-pe",
+ "limberdev-native-tracy",
  "thiserror",
  "tracing",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
-name = "larp-opus"
+name = "limberdev-native-menu"
+version = "0.1.0"
+dependencies = [
+ "limberdev-core",
+ "limberdev-game",
+ "limberdev-menu",
+ "limberdev-native-game",
+ "tracing",
+ "windows",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-native-online"
+version = "0.1.0"
+dependencies = [
+ "limberdev-coop",
+ "limberdev-core",
+ "limberdev-loader",
+ "limberdev-menu",
+ "limberdev-mp",
+ "limberdev-pe",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-native-opus"
 version = "0.1.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
-name = "larp-pe"
+name = "limberdev-native-pack"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "limberdev-native-archive",
+ "limberdev-native-shader",
+ "zlib-rs",
+]
+
+[[package]]
+name = "limberdev-native-pc"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "limberdev-core",
+ "limberdev-game",
+ "limberdev-native-core",
+ "limberdev-native-deflate",
+ "limberdev-native-formats",
+ "limberdev-native-game",
+ "limberdev-native-input",
+ "limberdev-native-loader",
+ "limberdev-native-menu",
+ "limberdev-native-online",
+ "limberdev-native-pe",
+ "limberdev-native-sound",
+ "limberdev-native-usual",
+ "limberdev-sooner",
+ "limberdev-time-left",
+ "limberdev-tracy",
+ "limberdev-wide",
+ "memchr",
+ "tracing",
+ "windows",
+ "windows-core",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "limberdev-native-pe"
 version = "0.1.0"
 dependencies = [
  "object",
@@ -264,42 +472,94 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-pipeline"
+name = "limberdev-native-recipes"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "blake3",
- "larp-core",
- "larp-tracy",
  "tracing",
+ "windows",
 ]
 
 [[package]]
-name = "larp-shader"
+name = "limberdev-native-shader"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "larp-tracy",
+ "limberdev-native-tracy",
  "thiserror",
  "windows",
- "windows-sys",
+ "windows-sys 0.61.2",
  "zlib-rs",
 ]
 
 [[package]]
-name = "larp-tracy"
+name = "limberdev-native-sound"
+version = "0.1.0"
+dependencies = [
+ "limberdev-native-formats",
+ "limberdev-native-loader",
+ "limberdev-native-opus",
+ "limberdev-native-pe",
+ "tracing",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
+name = "limberdev-native-tracy"
 version = "0.1.0"
 dependencies = [
  "tracy-client",
  "tracy-client-sys",
- "windows-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
-name = "lazy_static"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+name = "limberdev-native-usual"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "limberdev-core",
+ "limberdev-game",
+ "limberdev-loader",
+ "limberdev-lua",
+ "limberdev-menu",
+ "limberdev-native-loader",
+ "limberdev-native-online",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "limberdev-pe"
+version = "2.2.6"
+dependencies = [
+ "object",
+ "thiserror",
+]
+
+[[package]]
+name = "limberdev-sooner"
+version = "2.2.6"
+dependencies = [
+ "limberdev-core",
+]
+
+[[package]]
+name = "limberdev-time-left"
+version = "2.2.6"
+
+[[package]]
+name = "limberdev-tracy"
+version = "2.2.6"
+
+[[package]]
+name = "limberdev-wide"
+version = "2.2.6"
+dependencies = [
+ "limberdev-core",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "libc"
@@ -309,11 +569,21 @@ checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libmimalloc-sys"
-version = "0.1.49"
+version = "3.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
+checksum = "0c332fe7553efa50a4235f786c4d1c4f84c7d22ad125e0d5eeaaaf2bea28bbd2"
 dependencies = [
  "cc",
+ "rustversion",
+]
+
+[[package]]
+name = "lock_api"
+version = "0.4.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
 ]
 
 [[package]]
@@ -336,6 +606,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "lua-src"
+version = "551.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc850974ab58b3b4bb65ac2415a077861a1c16b087629ee01cd04ccb9c82be61"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "luajit-src"
+version = "210.7.5+63c8f1a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a98fb6f037124098f4c2283286a0431a4bb0b1d243b90ca1a4d34dd268ea5b96"
+dependencies = [
+ "cc",
+ "which",
+]
+
+[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -345,6 +634,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "maybe-dangling"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59dbb09ed53f8e4f314e353dc6c1853ae5b4c480a668a422657804a544ea9f65"
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -352,11 +647,42 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "mimalloc"
-version = "0.1.52"
+version = "3.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+checksum = "e946aba5f3f43cc5637f603fb533f7506a17908d3a0a23a9c034892fb6602217"
 dependencies = [
  "libmimalloc-sys",
+ "rustversion",
+]
+
+[[package]]
+name = "mlua"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9d9ed6deb2d17dbd89b71140f7fb8c6a3e5d897cd1bbc82ffaec1658bed6983"
+dependencies = [
+ "bstr",
+ "either",
+ "libc",
+ "maybe-dangling",
+ "mlua-sys",
+ "num-traits",
+ "parking_lot",
+ "rustc-hash",
+]
+
+[[package]]
+name = "mlua-sys"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8db86de232224cf3909104dd1a2b46eaf94f0f31e137dd15f1ff185a1e54a31f"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "lua-src",
+ "luajit-src",
+ "pkg-config",
 ]
 
 [[package]]
@@ -365,7 +691,16 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
 ]
 
 [[package]]
@@ -384,10 +719,54 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "opus-pure"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccd077a3f06e5fc42b04bb59f70d5fe0cdb2c119eef0e240af7e287180ee23ba"
+
+[[package]]
+name = "owned_ttf_parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+dependencies = [
+ "ttf-parser",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.12.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
+dependencies = [
+ "lock_api",
+ "parking_lot_core",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.9.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "redox_syscall",
+ "smallvec",
+ "windows-link",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+
+[[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "proc-macro2"
@@ -408,6 +787,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_syscall"
+version = "0.5.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+dependencies = [
+ "bitflags",
+]
+
+[[package]]
 name = "regex-automata"
 version = "0.4.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -425,6 +813,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "ring"
+version = "0.17.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "getrandom",
+ "libc",
+ "untrusted",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rustc-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -435,6 +843,32 @@ name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294"
+
+[[package]]
+name = "scopeguard"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "serde_core"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+dependencies = [
+ "serde_derive",
+]
+
+[[package]]
+name = "serde_derive"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "sharded-slab"
@@ -587,8 +1021,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08f4b6d2481c5e266e9def4c10e1680dbdfdd69523ed555a83d6675953a2785e"
 dependencies = [
  "cc",
- "windows-targets",
+ "windows-targets 0.53.5",
 ]
+
+[[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "unicode-ident"
@@ -597,17 +1037,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "untrusted"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+
+[[package]]
 name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
-name = "LimberDev-native"
-version = "0.1.0"
+name = "wasi"
+version = "0.11.1+wasi-snapshot-preview1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
+
+[[package]]
+name = "which"
+version = "8.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02dcfab1bfc27ac683a5d3575510a6790986484b7ff56ccfc0aece0ec490f7db"
 dependencies = [
- "blake3",
- "windows-sys",
+ "libc",
 ]
 
 [[package]]
@@ -713,6 +1166,15 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
+version = "0.52.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets 0.52.6",
+]
+
+[[package]]
+name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
@@ -722,19 +1184,35 @@ dependencies = [
 
 [[package]]
 name = "windows-targets"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
+dependencies = [
+ "windows_aarch64_gnullvm 0.52.6",
+ "windows_aarch64_msvc 0.52.6",
+ "windows_i686_gnu 0.52.6",
+ "windows_i686_gnullvm 0.52.6",
+ "windows_i686_msvc 0.52.6",
+ "windows_x86_64_gnu 0.52.6",
+ "windows_x86_64_gnullvm 0.52.6",
+ "windows_x86_64_msvc 0.52.6",
+]
+
+[[package]]
+name = "windows-targets"
 version = "0.53.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4945f9f551b88e0d65f3db0bc25c33b8acea4d9e41163edf90dcd0b19f9069f3"
 dependencies = [
  "windows-link",
- "windows_aarch64_gnullvm",
- "windows_aarch64_msvc",
- "windows_i686_gnu",
- "windows_i686_gnullvm",
- "windows_i686_msvc",
- "windows_x86_64_gnu",
- "windows_x86_64_gnullvm",
- "windows_x86_64_msvc",
+ "windows_aarch64_gnullvm 0.53.1",
+ "windows_aarch64_msvc 0.53.1",
+ "windows_i686_gnu 0.53.1",
+ "windows_i686_gnullvm 0.53.1",
+ "windows_i686_msvc 0.53.1",
+ "windows_x86_64_gnu 0.53.1",
+ "windows_x86_64_gnullvm 0.53.1",
+ "windows_x86_64_msvc 0.53.1",
 ]
 
 [[package]]
@@ -748,9 +1226,21 @@ dependencies = [
 
 [[package]]
 name = "windows_aarch64_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+
+[[package]]
+name = "windows_aarch64_gnullvm"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a9d8416fa8b42f5c947f8482c43e7d89e73a173cead56d044f6a56104a6d1b53"
+
+[[package]]
+name = "windows_aarch64_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
 
 [[package]]
 name = "windows_aarch64_msvc"
@@ -760,9 +1250,21 @@ checksum = "b9d782e804c2f632e395708e99a94275910eb9100b2114651e04744e9b125006"
 
 [[package]]
 name = "windows_i686_gnu"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
+
+[[package]]
+name = "windows_i686_gnu"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "960e6da069d81e09becb0ca57a65220ddff016ff2d6af6a223cf372a506593a3"
+
+[[package]]
+name = "windows_i686_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
 
 [[package]]
 name = "windows_i686_gnullvm"
@@ -772,9 +1274,21 @@ checksum = "fa7359d10048f68ab8b09fa71c3daccfb0e9b559aed648a8f95469c27057180c"
 
 [[package]]
 name = "windows_i686_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+
+[[package]]
+name = "windows_i686_msvc"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e7ac75179f18232fe9c285163565a57ef8d3c89254a30685b57d83a38d326c2"
+
+[[package]]
+name = "windows_x86_64_gnu"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
 
 [[package]]
 name = "windows_x86_64_gnu"
@@ -784,9 +1298,21 @@ checksum = "9c3842cdd74a865a8066ab39c8a7a473c0778a3f29370b5fd6b4b9aa7df4a499"
 
 [[package]]
 name = "windows_x86_64_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+
+[[package]]
+name = "windows_x86_64_gnullvm"
 version = "0.53.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ffa179e2d07eee8ad8f57493436566c7cc30ac536a3379fdf008f47f6bb7ae1"
+
+[[package]]
+name = "windows_x86_64_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "windows_x86_64_msvc"

@@ -1,4 +1,8 @@
-//! Local launcher statistics. Never part of Config, profiles or process diagnostics.
+//! The time played in games started from here, all games together. It stays on this PC: `playtime.json` beside the
+//! launcher's config is read by the window alone. It is never part of the config, of the logs, of a report to the team,
+//! nor of what "Count me as a player" tells.
+//!
+//! Adapted from a GPL-3.0-or-later launcher (docs/credits.md).
 use std::{
     fs::{self, File},
     io::{ErrorKind, Read},
@@ -9,9 +13,8 @@ use std::{
 
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use tauri::State;
 
-use crate::{Launcher, Reply, begin_operation, process::Kind, reply, settings};
+use crate::{process::Kind, settings};
 
 const FILE: &str = "playtime.json";
 const VERSION: u64 = 1;
@@ -66,24 +69,16 @@ fn load(path: &Path, recover: bool) -> Result<Option<Record>> {
     Ok(Some(Record::empty()))
 }
 
-#[tauri::command]
-pub(crate) fn playtime_seconds(state: State<'_, Launcher>) -> Option<u64> {
-    load(&state.base.join(FILE), false).ok().flatten().map(|r| r.total_seconds)
+/// The seconds played with the launcher of folder `base`; `None` when they cannot be read.
+pub(crate) fn seconds(base: &Path) -> Option<u64> {
+    load(&base.join(FILE), false).ok().flatten().map(|r| r.total_seconds)
 }
 
-fn reset(path: &Path) -> Result<()> {
-    ensure!(load(path, true)?.is_some(), "Unsupported playtime file");
-    Record::empty().save(path)
-}
-
-#[tauri::command]
-pub(crate) fn reset_playtime(state: State<'_, Launcher>) -> Reply<()> {
-    // Serialize with launch reservation, including quick play from a shortcut.
-    let (_operation, _settings) = begin_operation(&state, "Launcher busy")?;
-    if state.runner.busy() {
-        return Err("Launcher busy".into());
-    }
-    reply(reset(&state.base.join(FILE)))
+/// Back to zero. Not while a game is on ([`Session`] would write its own over it).
+pub(crate) fn reset(base: &Path) -> Result<()> {
+    let path = base.join(FILE);
+    ensure!(load(&path, true)?.is_some(), "Unsupported playtime file");
+    Record::empty().save(&path)
 }
 
 pub(crate) struct Session {
@@ -95,23 +90,18 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn start(base: &Path, kind: Kind, wrapped: bool, now: Instant) -> Option<Self> {
+    pub(crate) fn start(base: &Path, kind: Kind, now: Instant) -> Option<Self> {
         if kind != Kind::Play {
             return None;
         }
         let path = base.join(FILE);
         let initial = load(&path, true).ok()??.total_seconds;
-        Some(Self {
-            path,
-            initial,
-            last: (!wrapped).then_some(now),
-            elapsed: Duration::ZERO,
-            next_save: 60,
-        })
+        Some(Self { path, initial, last: Some(now), elapsed: Duration::ZERO, next_save: 60 })
     }
 
-    pub(crate) fn guest_started(&mut self, now: Instant) {
-        self.last = Some(now);
+    /// The shaders are being prepared at `now`: the time up to here is not play.
+    pub(crate) fn preparing(&mut self, now: Instant) {
+        self.last = self.last.map(|_| now);
     }
 
     /// Returns true only after a successful checkpoint. A failed write is
@@ -121,6 +111,7 @@ impl Session {
         let finished = !matches!(poll, Ok(None));
         self.last = (!finished).then_some(now);
         let step = now.saturating_duration_since(previous);
+        // A longer one is the PC asleep.
         if step <= Duration::from_secs(30) {
             self.elapsed += step;
         }
@@ -153,7 +144,7 @@ mod tests {
         let base = temp.path();
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut session = Session::start(base, Kind::Play, false, start).unwrap();
+        let mut session = Session::start(base, Kind::Play, start).unwrap();
         for ms in [29500, 59000, 59999] {
             assert!(!session.observe(at(ms), &Ok(None)));
         }
@@ -163,7 +154,7 @@ mod tests {
         assert!(session.observe(at(65500), &Ok(Some(ExitStatus::default()))));
         assert_eq!(record(base).total_seconds, 65);
 
-        let mut second = Session::start(base, Kind::Play, false, start).unwrap();
+        let mut second = Session::start(base, Kind::Play, start).unwrap();
         for seconds in [30, 60, 85] {
             second.observe(start + Duration::from_secs(seconds), &Ok(None));
         }
@@ -174,18 +165,20 @@ mod tests {
     }
 
     #[test]
-    fn wrapped_setup_and_sleep_are_excluded_even_when_the_game_crashes() {
+    fn preparation_and_sleep_are_excluded_even_when_the_game_crashes() {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
         #[cfg(windows)]
         use std::os::windows::process::ExitStatusExt;
-        #[cfg(target_os = "linux")]
-        use std::os::unix::process::ExitStatusExt;
 
         let temp = tempfile::tempdir().unwrap();
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
-        let mut session = Session::start(temp.path(), Kind::Play, true, start).unwrap();
-        assert!(!session.observe(at(20), &Ok(None)));
-        session.guest_started(at(25));
+        let mut session = Session::start(temp.path(), Kind::Play, start).unwrap();
+        for seconds in [20, 25] {
+            session.preparing(at(seconds));
+            assert!(!session.observe(at(seconds), &Ok(None)));
+        }
         session.observe(at(35), &Ok(None));
         session.observe(at(7235), &Ok(None));
         assert!(session.observe(at(7242), &Ok(Some(ExitStatus::from_raw(256)))));
@@ -197,8 +190,10 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let start = Instant::now();
         for terminal in [Ok(Some(ExitStatus::default())), Err(anyhow::anyhow!("wait failed"))] {
-            let mut session = Session::start(temp.path(), Kind::Play, false, start).unwrap();
+            let mut session = Session::start(temp.path(), Kind::Play, start).unwrap();
             assert!(session.observe(start + Duration::from_secs(7), &terminal));
+            // Over: a late line on the shaders does not start it again.
+            session.preparing(start + Duration::from_secs(8));
             assert!(!session.observe(start + Duration::from_secs(12), &Ok(None)));
         }
         assert_eq!(record(temp.path()).total_seconds, 14);
@@ -210,11 +205,11 @@ mod tests {
         let path = temp.path().join(FILE);
         fs::write(&path, b"{").unwrap();
         for kind in [Kind::Shaders, Kind::Profile] {
-            assert!(Session::start(temp.path(), kind, false, Instant::now()).is_none());
+            assert!(Session::start(temp.path(), kind, Instant::now()).is_none());
         }
         assert!(load(&path, false).unwrap().is_none());
         assert_eq!(fs::read(&path).unwrap(), b"{");
-        let session = Session::start(temp.path(), Kind::Play, false, Instant::now()).unwrap();
+        let session = Session::start(temp.path(), Kind::Play, Instant::now()).unwrap();
         assert_eq!(session.initial, 0);
         assert_eq!(fs::read(temp.path().join("playtime.json.bad")).unwrap(), b"{");
     }
@@ -226,8 +221,8 @@ mod tests {
         let data = br#"{"version":2,"different":true}"#;
         fs::write(&path, data).unwrap();
         assert!(load(&path, false).unwrap().is_none());
-        assert!(Session::start(temp.path(), Kind::Play, false, Instant::now()).is_none());
-        assert!(reset(&path).is_err());
+        assert!(Session::start(temp.path(), Kind::Play, Instant::now()).is_none());
+        assert!(reset(temp.path()).is_err());
         assert_eq!(fs::read(path).unwrap(), data);
     }
 
@@ -238,11 +233,11 @@ mod tests {
         let installed = temp.path().join("installed");
         for base in [&portable, &installed] {
             let start = Instant::now();
-            let mut session = Session::start(base, Kind::Play, false, start).unwrap();
+            let mut session = Session::start(base, Kind::Play, start).unwrap();
             session.observe(start + Duration::from_secs(12), &Ok(Some(ExitStatus::default())));
         }
-        reset(&portable.join(FILE)).unwrap();
-        assert_eq!(record(&portable).total_seconds, 0);
-        assert_eq!(record(&installed).total_seconds, 12);
+        reset(&portable).unwrap();
+        assert_eq!(seconds(&portable), Some(0));
+        assert_eq!(seconds(&installed), Some(12));
     }
 }

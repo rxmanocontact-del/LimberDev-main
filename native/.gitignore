@@ -1,10 +1,5 @@
-/target/
-/dist/
+# Compiled programs and packs are made, never kept.
 *.dxil
 *.pack
 *.pipelines
-*.making/
-*.new
-*.bin
-*.ini
-*.log
+/target

@@ -1,0 +1,34 @@
+@echo off
+rem LimberDev 2 replaces the launcher this file started: double-click shows where to download it (tools\limberdev_launcher.py).
+rem cmd reads a batch file line by line from the byte where it stopped: when the launcher's Update replaces this
+rem file while it runs, cmd goes on at that byte of the new file. The :: lines below (labels: cmd skips them, from
+rem any byte) cover where the older Launcher.bat stopped (byte 749), and lead to a clean exit. Keep them.
+goto :start
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+exit /b %ERRORLEVEL%
+:start
+title LimberDev
+rem tools\limberdev_launcher.py shows the window, on the PC's windowed Python (pyw, else pythonw.exe on PATH). Without
+rem one, the same text is shown here and the releases page opens in the browser. Nothing is built or started.
+setlocal
+cd /d "%~dp0"
+set "PYW="
+where pyw >nul 2>nul && set "PYW=pyw"
+if not defined PYW for %%P in (pythonw.exe) do set "PYW=%%~$PATH:P"
+if defined PYW (start "" "%PYW%" -I "%~dp0tools\limberdev_launcher.py" && exit /b 0)
+echo LimberDev 2 is out: the new launcher replaces this one. Download LimberDevLauncher.exe from the releases page and run it.
+echo Your saves are not moved automatically: use Import saves in the new launcher.
+echo https://github.com/rxmanocontact-del/LimberDev-main/releases/latest
+start "" "https://github.com/rxmanocontact-del/LimberDev-main/releases/latest"
+if not defined LIMBERDEV_NO_PAUSE pause
+exit /b 0
