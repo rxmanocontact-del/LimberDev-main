@@ -5,6 +5,8 @@
 //! they carry one ("P0 CHANNEL A", "DIMM_A1", "Controller1-ChannelA-DIMM0").
 //! Anything else stays unknown: this information is advisory and must not warn
 //! on a guess.
+//!
+//! Adapted from a GPL-3.0-or-later launcher (docs/credits.md).
 
 use std::sync::OnceLock;
 
@@ -217,6 +219,12 @@ pub(crate) fn memory_type_name(code: u8) -> &'static str {
 pub(crate) fn detect() -> &'static [MemoryModule] {
     static MODULES: OnceLock<Vec<MemoryModule>> = OnceLock::new();
     MODULES.get_or_init(read_firmware)
+}
+
+/// Linux gives the firmware's table to root alone: nothing is known, and nothing is said of the channels.
+#[cfg(not(windows))]
+pub(crate) fn detect() -> &'static [MemoryModule] {
+    &[]
 }
 
 #[cfg(windows)]

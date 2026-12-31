@@ -1,7 +1,10 @@
-# Rust source text is part of the pipeline cache keys (crates/larp-gpu/src/pipeline/inline_v2.rs).
-# A CRLF checkout would build a binary that misses the cache of an LF build.
-*.rs text eol=lf
-# Mixed line endings upstream. Keep the bytes.
-crates/larp-shader/src/emit/key.rs -text
-# FidelityFX sources are patched as CRLF (crates/larp-gpu/build.rs): byte for byte.
-patches/*.patch -text
+# The translated shader cache hashes these sources verbatim.
+# Keep cache keys stable across Git checkout settings.
+crates/limberdev-shader/src/**/*.rs text eol=lf
+crates/limberdev-gpu/src/shader_cache.rs text eol=lf
+
+# LimberDev's shipped pipeline recipes (`limberdev pipeline-recipes`, `pipeline/known/recipes.rs`): bytes, never text.
+/pipeline-recipes.bin binary
+
+# LimberDev 1.5's Launcher.bat, kept as a pointer to LimberDev 2: cmd needs CRLF to follow its labels.
+/Launcher.bat text eol=crlf

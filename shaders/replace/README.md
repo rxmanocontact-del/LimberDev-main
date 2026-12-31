@@ -3,9 +3,30 @@
 HLSL of our own for title programs whose translation is the wrong shape: written by hand, or made from
 the translation (below, "From a translation"). Each file here,
 `<hash>.<stage>.hlsl`, compiles to `target/shader-replace/<hash>.<stage>.dxil`; every run uses the compiled
-container in place of the translator's code for that program. The layer finds that folder from its executable's
-place (or `shader-replace` beside it, a distribution's), and `LARP_SHADER_REPLACE=<folder, as a Windows path>`
-names another. The mechanism, the folder's lookup and what it checks: `crates/larp-gpu/src/shader_replace.rs`.
+container in place of the translator's code for that program. The layer reads `shader-replace` beside the executable
+(a release ships the compiled folder there; a source build's `target\release\limberdev.exe` takes
+`target\shader-replace`), `LIMBERDEV_SHADER_REPLACE=<folder, as a Windows path>` names another and
+`LIMBERDEV_SHADER_REPLACE=0` reads none. The mechanism and what it checks: `crates/limberdev-gpu/src/shader_replace.rs`.
+
+The sources come from another port's set (`docs/credits.md`), renamed to this layer's macros and with their heap slots
+written through `view_heap_layout.hlsli` (below). Some of them are kept but not compiled:
+
+- **Retired** (`crates/limberdev-gpu/src/retired_shaders.rs`): found to break the picture. The loader also skips their
+  files by name in any folder, so an older package's copy is not taken.
+
+Some have **promoted bindings** (a `.cbvs`, `.srvs`, `.tsrvs` or `.tuavs` beside the source): root views at
+`b/t128+ space1` and one-descriptor table views in `space2`, bound at each draw or dispatch
+(`shader_replace::Promoted`). The last number of a `.srvs` line is the bytes the program reads at most: no more are
+brought up to date for it, so a source that reads further needs a larger one.
+
+The seven programs of the local shadow atlas (`002e93a6cc2aa355`, `07c93bfb77fecebb`, `0e64f14fae060d04`,
+`96ccb14ef981fd85`, `b1eb5db361c10621`, `c07823591d4c66c0`, `dbdbf36298727135`) write and read the atlas byte as the
+translations do, `round(63 sqrt(v)) << 2 | min(class, 3)`. The build writes `shadow-atlas-layout` beside them; a folder
+without it (a package before this one, whose files wrote `min(class, 3) << 6 | ...`) keeps their translations.
+
+Compute replacements that declare `[WaveSize(32)]` are not used on a host whose widest wave is narrower, and
+`0aa7934094794dbf` (the character rig's formulas) only on AMD under Wine or Proton with waves of 64
+(`shader_replace::host_allows`); a test keeps the list in step with these sources.
 
 - `<hash>`: the program's 16 lower-case hex digits as the layer's log prints them (`hash=` in "first bind",
   "shader translated").
@@ -13,11 +34,81 @@ names another. The mechanism, the folder's lookup and what it checks: `crates/la
   `main`).
 - Nothing derived from the title's files goes in this folder beyond what the HLSL itself states.
 
+## Descriptor heap layouts
+
+Include `view_heap_layout.hlsli` for the null slot, title view limit and shared heap view slot. The build
+writes the 1,000,000-slot DXIL to the replacement directory and the 2,097,152-slot DXIL to its
+`heap-2097152/` subdirectory. The loader selects the variant using the active heap size and shares the
+base file's binding declarations with the wide variant. If any installed replacement lacks a usable
+wide variant, the layer uses the 1,000,000-slot heap for the whole run. When copying them elsewhere, copy
+the entire `target/shader-replace/` tree, including the subdirectory and the binding declarations.
+
+Both layouts keep the layer's fixed-size slot shift and stride arrays. Their bounds are independent of
+the descriptor heap layout.
+
+## The builds for a Radeon
+
+A Radeon under Windows takes a build of its own, compiled with `-Gis` into `exact/`: no operation has the `fast` flag, which
+lets AMD's compiler take out a guard against an infinite number or one that is none ("0 times anything is 0", `isfinite`).
+Every other card, and Wine, takes the builds beside it or those of the next section, and `made-files` names those of `exact/` for no other card, so a change of
+the option alone makes nobody else prepare anything again. The programs no Radeon runs have none (`NOT_ON_A_RADEON`).
+
+A source that traces is compiled behind `sound_rays.hlsli` there: a ray that comes from or goes to infinity, or goes nowhere,
+meets nothing and never reaches the card, for Radeon cards were lost at times where the title traces such rays. A source calls
+`TraceRayInline` on a ray that has a name, for the header's macro reads it more than once.
+
+## The builds with sound rays
+
+An Intel card under Windows and a Radeon under Wine take a build of their own of each source that traces, in `sound-rays/`: with
+the floats of the folder's own, and behind `sound_rays.hlsli` too, which looks at the ends of a ray there as well (`SOUND_ENDS`):
+the sources ask of them by `<`, and a compiler may take a fast float to be a number. Direct3D does not say what a card is to do
+with a ray that has no place, no way or no ends. An Intel card's have the typed atomics (`sound-rays/typed-atomics/`) and the
+large view heap too. `LIMBERDEV_RAY_SOUND=0` takes the builds beside them. NVIDIA's cards, and a Radeon under Windows, take none of
+these and prepare nothing again when they change.
+
+## The builds whose rays all miss
+
+A card below DirectX ray tracing 1.1 (a GTX 1660) takes no program with a `RayQuery`, so each source that traces is compiled
+once more for it, into `no-rays/`: the same source behind `no_rays.hlsli`, where `RayQuery` is a type of ours that finds
+nothing. The program writes what it writes for a ray that met nothing, and reads no structure. The header has every method
+the sources use; a source that uses another fails the build until it is there. No card that traces takes these builds, and
+nothing is prepared again on one when they change. Intel's cards have none (their atomics are other builds' too).
+
+## What we add to a title's program
+
+Where a source does something the title's program does not, it has a switch for it: `#ifndef LIMBERDEV_STEADY_<what>`, 1 there,
+with what it had before under `#else` where that is other lines. The build compiles it a second time with the switch 0, into
+a folder of its own (`crates/limberdev-gpu/src/title_forms.rs` names both), and the loader takes that one with the variable of
+the switch's name at `0`: what is compared is the program with and without the change, not the replacement and the
+translation. Nothing the program is bound to stands within such an `#if`. With a folder that has no such build the program
+runs as if the switch were on, and the log says so.
+
+Twelve sources have such a switch the other way round, `LIMBERDEV_COUNT_IN_FLOATS`: with 1 they are the title's programs, and
+the build with 0 (`whole-places/`) is what an option of the player's needs (`LIMBERDEV_RR_RAW_REFLECTIONS`, for a picture of more
+pixels than a float counts three words each of). No variable takes it, and its folder makes nobody prepare anything again.
+
+One switch is for a card, not for a comparison: `LIMBERDEV_RAW_ATOMICS`. A source with atomics of a buffer the title declares
+with a format (`RWBuffer<uint>`, "UAVTyped" in its `PSV0`) takes them through `HEAP_ATOMICS` of `heap_atomics.hlsli`: raw
+ones in the folder, typed ones in `typed-atomics/`, which an Intel card under Windows takes (with `LIMBERDEV_TABLE_ATOMICS`, as
+the translations do). A raw atomic through a typed view is not defined, and an Arc keeps the first quarter of them. A new
+source with such atomics does the same (a test looks: `the_atomics_of_the_view_heap_have_a_typed_build`).
+
+## Mesh programs asked for
+
+`meshes/` has mesh programs that are taken with `LIMBERDEV_OWN_MESHES=1` alone; without it the translations run and nobody's
+pipelines are made again for them. They bind what their translation binds, with no declaration beside them. Every read of the
+draw's words goes by a row the compiler does not know (`c_` in `words.hlsli`): with rows the code names, NVIDIA drivers mix up the
+words of some draws of a mesh pipeline, which drew black objects and flying plants with earlier ones. `SV_Position` is `precise`
+there, the translation's to the bit: a depth pass before may draw the same pieces with a translated program.
+
 ## The one rule: you replace the code, not the interface
 
 The translation of the program still runs, and the host builds its root signature, fills its user data and
 binds its views from **the translation's** binding interface. A replacement may bind any part of that
-interface and nothing else. So:
+interface and nothing else. A program with a file here is translated in the form this folder is written for, and its
+stages are given lists in it (`emit::replaced`): the lists of its tables through `t252`, each word the slot alone, the
+shifts from `t253`. The other programs may read them otherwise (`LIMBERDEV_PACKED_SHIFTS`, `LIMBERDEV_ROOT_TABLES`), so a
+file made "From a translation" starts from one printed with the file's name in the folder, or with both at `0`. So:
 
 - A program the translator refuses has no translation to take the interface from. Its replacement brings an
   `.interface` file, and the interface is made from the console layout and that file (below, "A program that
@@ -38,11 +129,10 @@ s0..s-1 space0
 ```
 
 To see it before writing anything, put the translator's own output for the program in a folder of its own under the
-replacement's name (it is saved by `LARP_SHADER_SAVE=<dir>` as `<hash>.<stage>.dxil`) and translate the
-program's console container offline
-with that folder named: `LARP_SHADER_REPLACE=<folder> larp translate <hash>.<stage>.cdxil
---pipelines --list`. The translated program's DXIL, disassembled, shows how it
-reads each binding.
+replacement's name (it is saved by `LIMBERDEV_SHADER_SAVE=<dir>` as `<hash>.<stage>.dxil`; for a vertex, mesh or pixel
+program save it with `LIMBERDEV_HALF_PAIRS=0` too, see "Per stage") and translate the program's console container
+offline with that folder named: `LIMBERDEV_SHADER_REPLACE=<folder> limberdev translate <hash>.<stage>.cdxil
+--pipelines --list`. The translated program's DXIL, disassembled, shows how it reads each binding.
 
 ## Bindings
 
@@ -67,7 +157,7 @@ the program reads, the title's root parameter, its type and the dword within it:
 | `Other(260)` | the first thread group in x of this part of a dispatch: a 1-D dispatch of more than 65,535 groups runs in parts; add it to `SV_GroupID.x` |
 | `Other(261)` + k | not read: names the structure view whose host top level is bound at `t<248+k>` (a substituted walk's, or a declared one: "Ray tracing") |
 
-A dword not in the list is not filled. Constant numbers: `larp_shader::emit::USER_*`,
+A dword not in the list is not filled. Constant numbers: `limberdev_shader::emit::USER_*`,
 `emit::sites::USER_RTAS`.
 
 ### Descriptors: the heaps, directly indexed
@@ -83,7 +173,7 @@ A dword not in the list is not filled. Constant numbers: `larp_shader::emit::USE
 - **A constant view of a table** is no descriptor of its own. Its dword in the list says where its constants
   lie, and they are read as raw bytes (`table_cbv(e, row)` in the files here, `e` the dword unclamped, `row`
   the 16-byte row): with the top bit set, in the heap view (a raw view of the title's graphics heap in place,
-  at the heap slot after the null slot that ends the title's slots, `larp_shader::emit::heap_view_slot`;
+  at the heap slot after the null slot that ends the title's slots, `limberdev_shader::emit::heap_view_slot`;
   606,783 in a heap of 1,000,000 views) at the byte offset `e << 4`; otherwise at byte 0 of the raw view at
   heap slot `e`. A constant view the program picks from the heap by an index it computes is a constant buffer
   view at that slot, as before.
@@ -121,7 +211,7 @@ The layer's own registers in `space1`, bound only when the translation declares 
 
 | Register | What |
 |---|---|
-| `t255` | per view-heap slot, the bytes per element of the buffer view there (`SLOT_STRIDES`) |
+| `t255` | per view-heap slot, the bytes per element of the buffer view there (`SLOT_STRIDES`); bits 30 and 31 mark a typed view of an integer format (`VIEW_SIGNED`, `VIEW_INTEGER`), so a stride is the dword `& 1073741823u` (`VIEW_STRIDE_BITS`) |
 | `t253` | per view-heap slot, the bytes (0, 4, 8, 12) the raw buffer view there begins before the console's view (`SLOT_SHIFTS`) |
 | `t254`, `u253` | title memory by address: the directory of 64 KiB pages and the fault notes (`SLOT_MEMORY`, `SLOT_FAULTS`; `emit/shader.rs`) |
 | `t252` | the lists of host view slots view tables are read through (`SLOT_TABLES`; "Descriptors") |
@@ -142,19 +232,24 @@ samplers from the console's sampler words. One the translation uses for comparis
   is the console's group, plus `Other(260)` in x where listed). Keep the console's group size
   (`[numthreads]` of the translated program) unless the program is written to do one console group's work
   with another. Host waves are 32 lanes on this card; `[WaveSize(64)]` needs a host that supports it.
-- **Vertex, pixel, mesh.** The signatures must be the translated program's: the same semantics, indices,
-  registers, masks and component types (the input layout and the other stage are the title's and the
-  translator's). Pixel outputs are plain 32-bit values. A mesh program keeps the console's lanes per group,
-  its vertex and primitive maxima, triangles; the host draws `DispatchMesh(x, 1, 1)`. A mismatch shows as
-  "host pipeline refused" after the "shader replaced" line.
-  A pixel program's draws with a quad sample mask (the title fades one detail level into the next with it) run
-  the translation's quad mask variant, not the replacement.
+- **Vertex, pixel, mesh.** The signatures must be the translated program's with `LIMBERDEV_HALF_PAIRS=0`
+  (below): the same semantics, indices, registers, masks and component types (the input layout and the other
+  stage are the title's and the translator's). Pixel outputs are plain 32-bit values. A mesh program keeps the
+  console's lanes per group, its vertex and primitive maxima, triangles; the host draws
+  `DispatchMesh(x, 1, 1)`. A mismatch shows as "host pipeline refused" after the "shader replaced" line.
+- **The 16-bit attribute pairs** (`LIMBERDEV_HALF_PAIRS`, on by default on an NVIDIA card outside Wine or
+  Proton). A vertex, mesh or pixel replacement declares them unpacked: each 16-bit value a 32-bit component of
+  its own, as the program's translation with `LIMBERDEV_HALF_PAIRS=0` does. Take its signatures from that
+  translation: save it with `LIMBERDEV_HALF_PAIRS=0` and `LIMBERDEV_SHADER_SAVE=<dir>`. On such a card the default
+  saves the packed translation, whose signature no longer links beside a replaced stage. The runtime runs the
+  other stage of such a pipeline unpacked, so the two link: the vertex or mesh program beside a replaced
+  pixel, and the pixel (its quad mask variant too) beside a replaced vertex or mesh program.
 
 ## Ray tracing
 
 A host ray query traces `t<248+k> space1` (`k` 0 to 3), a root SRV the host binds at each dispatch to the host
 top level of one of the title's structure views (`crate::rt`; a view with no host structure gets an empty top
-level, a miss). The translation declares it only for a program listed in `crates/larp-shader/src/emit/sites.rs`
+level, a miss). The translation declares it only for a program listed in `crates/limberdev-shader/src/emit/sites.rs`
 (`TABLE`) whose substitution of the walk succeeded. For any other program
 the replacement declares it, in `<hash>.<stage>.views` beside its source (copied beside the container by
 the build): one line per structure view,
@@ -186,8 +281,12 @@ RayQuery<RAY_FLAG_NONE> q; q.TraceRayInline(scene, flags, mask, ray); ...
 - A line `heap` says the replacement also traces structures it takes from the view heap by an index
   (`RaytracingAccelerationStructure s = ResourceDescriptorHeap[i]`). A title slot holding a structure view shows
   the host top level at that view's address there, or the empty top level while there is none
-  (`crates/larp-gpu/src/rt.rs`). Each bind of such a program keeps what those slots show for its list.
-  Index only slots the title wrote with a structure view: any other slot holds another kind of view.
+  (`crates/limberdev-gpu/src/rt.rs`). Each bind of such a program keeps what those slots show for its list.
+  Index only slots the title wrote with a structure view: any other slot holds another kind of view. An index
+  read from memory can name any slot, so test it first with `shows_structure` (`trace_shadow_rays.hlsli`): the
+  slot's dword in `t253` (`view_shifts`) is `SHIFT_STRUCTURE` (0x80) only while the slot shows a host structure.
+  A slot holding another view, traced, sent AMD RDNA 2's walk to an address of no allocation (page fault or GPU
+  hang at the world's first frames).
 - A candidate loop (the loop over a query's `Proceed()` that runs the title's code for a non-opaque candidate)
   stops where the console's walk at that site stops: it counts its passes and tests the count against the cap
   the walk tests, with the walk's comparison (a dword the program loads from its constants, or a literal in
@@ -197,7 +296,7 @@ RayQuery<RAY_FLAG_NONE> q; q.TraceRayInline(scene, flags, mask, ray); ...
 ### The hit triangle's positions
 
 The host keeps, per host bottom level, a copy of its
-triangles' positions, and per host top level an instance array (`crates/larp-gpu/src/rt.rs`, `Range`).
+triangles' positions, and per host top level an instance array (`crates/limberdev-gpu/src/rt.rs`, `Range`).
 A view declared with `positions` adds to the interface:
 
 - `u<248+k> space1`, the instance array of the top level bound at `t<248+k>`: dword i, for `InstanceIndex` i, is the
@@ -249,7 +348,7 @@ A program with a spilled user-data table is refused.
 
 Some files here are the translation itself turned into HLSL (dxil-spirv, SPIRV-Cross) with its bindings restored:
 `<hash>.compute.hlsl` and `<hash>.compute.views` for a program whose query sites the translator substitutes by
-host ray queries (an entry in `crates/larp-shader/src/emit/sites/table.rs`). Such a file reads the user data as
+host ray queries (an entry in `crates/limberdev-shader/src/emit/sites/table.rs`). Such a file reads the user data as
 the translation without the entry numbers it, so it is for a build whose table no longer has the entry. The
 heap's clamps and the heap view's slot in it are this host's (null slot 999,999). Its header comment is the
 reading of the sites, and each `TraceRayInline` is marked with its site. In some, each waterfall loop of the
@@ -262,7 +361,7 @@ converted by hand, as `6d7fe7745ab9c6d8`'s was.
 ## Compiling
 
 The program's build compiles this folder into `target/shader-replace/` and copies the `.views` declarations
-and `.interface` files there (`apps/larp/build.rs`, which says when a file is compiled and with which
+and `.interface` files there (`apps/limberdev/build.rs`, which says when a file is compiled and with which
 dxc and flags), so `cargo build` of the program is enough and a file that fails fails the build. A launch
 refuses a source changed since the build. One file by hand, into a folder of one's own:
 dxc with the build script's flags (validated, so the container's digest is set, and

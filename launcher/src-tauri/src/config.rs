@@ -1,7 +1,9 @@
 use std::{
-    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -31,249 +33,81 @@ pub const THEME_TOKENS: &[&str] = &[
 #[serde(default, rename_all = "camelCase")]
 pub struct Paths {
     pub game_dir: PathBuf,
-    pub larp_exe: PathBuf,
+    pub limberdev_exe: PathBuf,
     pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
-    pub bindings: PathBuf,
     pub shader_replace: PathBuf,
-    /// Extra mods folder (`LARP_MODS_DIR`), searched before `mods` beside LimberDev.exe.
-    pub mods_dir: PathBuf,
+    pub wine_prefix: PathBuf,
+    pub proton_path: PathBuf,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum PlayStationInput {
-    #[default]
-    Auto,
-    Native,
-    Sdl,
-}
+/// The recording threads the game takes (`apps/limberdev/src/subrender.rs`): its own 5, up to 8. It reads any other count
+/// as 5, with a warning.
+const WORKERS: std::ops::RangeInclusive<u8> = 5..=8;
 
-// Read the old checkbox only when the new selection is absent. A serde
-// alias would reject configs containing both keys as a duplicate field.
-mod ds_input {
-    use super::PlayStationInput;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PlayStationInput, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct SavedInput {
-            ds_input: Option<PlayStationInput>,
-            #[serde(default)]
-            ds_prefer_native: bool,
-        }
-        let saved = SavedInput::deserialize(deserializer)?;
-        Ok(saved.ds_input.unwrap_or(if saved.ds_prefer_native {
-            PlayStationInput::Native
-        } else {
-            PlayStationInput::Auto
-        }))
-    }
-
-    pub fn serialize<S: Serializer>(mode: &PlayStationInput, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map([("dsInput", mode)])
-    }
-}
+/// `LaunchOptions::engine` as it is at first.
+const USUAL_ENGINE: &str = "usual";
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct LaunchOptions {
+    /// "usual", or "native": the second engine (native_engine.rs).
+    pub engine: String,
+    /// The player chose the engine. Until then the window picks it by the card (src/lib/settings/rules.ts, `nativeByDefault`).
+    pub engine_chosen: bool,
     pub console: String,
-    pub renderer: String,
-    /// Of this computer: off where it causes trouble. What the firmware has off stays off.
-    pub resizable_bar: bool,
     pub resolution: String,
-    pub skip_intro: bool,
     pub stream_budget: Option<u64>,
     pub card_budget: Option<u64>,
-    pub kept_mips_mb: Option<u64>,
-    pub ultimate_edition: bool,
-    pub vice_city_pack: bool,
     pub dlss_preset: String,
-    pub rr_preset: String,
-    pub dlss_int8: String,
-    pub rt: String,
-    pub mip_bias: Option<f32>,
-    /// Zero lets the runtime choose based on the available CPU threads.
+    /// The game's recording threads, one of [`WORKERS`].
     pub subrender_workers: u8,
-    pub lazy_pipelines: bool,
-    pub prepare_mode: String,
-    // Older profiles encode Full here. Only settings.ini controls the active mode.
-    #[serde(rename = "perfOverlay", skip_serializing_if = "Option::is_none")]
-    pub legacy_perf_overlay: Option<bool>,
-    pub hide_pipeline_banner: bool,
-    pub auto_minimize: bool,
-    pub auto_runtimes: bool,
-    pub game_language: String,
-    pub ultrawide: bool,
-    pub disable_native_mods: bool,
-    /// `LARP_NO_LETTERBOX`: the cinematic bars of cutscenes and the idle camera removed.
-    pub no_letterbox: bool,
-    pub allow_tearing: bool,
-    pub vsync: bool,
-    pub async_compute: bool,
-    pub steadier_sound: bool,
-    pub weather_fix: bool,
-    /// Restore missing rainfall during free roam.
-    pub rain_fix: bool,
-    pub gpu_crash_diagnostics: bool,
-    /// Light details for the runs after a graphics failure.
-    pub gpu_crash_auto: bool,
-    #[serde(flatten, with = "ds_input")]
-    pub ds_input: PlayStationInput,
-    pub ds_triggers: bool,
-    pub ds_trigger_strength: String,
-    pub ds_lightbar: String,
-    pub ds_haptics: bool,
     pub dstorage_cache_gb: Option<u64>,
     pub use_mfg_unlocker: bool,
     pub mfg_unlocker: PathBuf,
-    /// `last`, `primary` or the id of a display ([`crate::displays`]).
-    #[serde(deserialize_with = "text_or_empty")]
+    /// "default" (the game's own choice: F1, Alt+Enter), "borderless" or "windowed": LIMBERDEV_DISPLAY_MODE.
+    pub display_mode: String,
+    /// "last" (the display it was last on), "primary" or a display's id (displays.rs): LIMBERDEV_DISPLAY.
     pub game_display: String,
-    /// That display's own name, to show while it is disconnected.
-    #[serde(deserialize_with = "text_or_empty")]
+    /// That display's own name, to show while it is not connected.
     pub game_display_name: String,
-    /// More `LARP_*` variables for the game, `NAME=value` with `;` between them
-    /// ([`custom_env`]). Never part of a shared profile.
-    #[serde(deserialize_with = "text_or_empty")]
-    pub custom_env: String,
+    /// "default" (nothing passed: the game's own choice), "auto" or a number: LIMBERDEV_FG_FRAME_CAP.
+    pub total_frame_rate: String,
+    /// LimberDev's advanced options: LIMBERDEV_* variables as NAME=value, separated by ; or new lines, passed last at
+    /// PLAY (they win over the launcher's own).
+    pub advanced: String,
+    /// Linux compatibility runner ("auto", "umu", "proton", "wine").
+    #[serde(default = "default_linux_runner")]
+    pub linux_runner: String,
+    /// Wrap the Linux launch command with Feral GameMode (`gamemoderun`).
+    pub use_gamemode: bool,
 }
 
-/// The variables of [`LaunchOptions::custom_env`], in order. Names the launcher sets
-/// itself are refused: their setting would show one thing and the game run another.
-pub(crate) fn custom_env(text: &str) -> Result<Vec<(String, String)>> {
-    let mut vars: Vec<(String, String)> = Vec::new();
-    for part in text.split(';').map(str::trim).filter(|part| !part.is_empty()) {
-        let (name, value) = part.split_once('=').unwrap_or((part, ""));
-        let (name, value) = (name.trim().to_ascii_uppercase(), value.trim());
-        ensure!(
-            name.len() > "LARP_".len()
-                && name.starts_with("LARP_")
-                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                && !value.is_empty()
-                && !value.contains(char::is_control),
-            "Write each variable as LARP_NAME=value, with a semicolon between two of them."
-        );
-        ensure!(
-            !crate::process::is_managed_larp_env(&name),
-            "{name} is set by the launcher. Use its own setting instead."
-        );
-        ensure!(
-            vars.iter().all(|(other, _)| *other != name),
-            "{name} is listed twice."
-        );
-        vars.push((name, value.to_owned()));
-    }
-    Ok(vars)
-}
-
-/// Anything but a string reads as empty instead of failing the whole file.
-fn text_or_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(value.as_str().unwrap_or_default().to_owned())
-}
-
-impl LaunchOptions {
-    /// Strips machine- and user-local fields (DLL path, DLC entitlements,
-    /// language, mod/debug/window preferences, the display) so shared profiles carry only
-    /// portable graphics and input tuning.
-    pub(crate) fn portable(&self) -> Self {
-        let defaults = Self::default();
-        Self {
-            mfg_unlocker: defaults.mfg_unlocker,
-            ultimate_edition: defaults.ultimate_edition,
-            vice_city_pack: defaults.vice_city_pack,
-            game_language: defaults.game_language,
-            disable_native_mods: defaults.disable_native_mods,
-            auto_minimize: defaults.auto_minimize,
-            steadier_sound: defaults.steadier_sound,
-            auto_runtimes: defaults.auto_runtimes,
-            gpu_crash_diagnostics: defaults.gpu_crash_diagnostics,
-            gpu_crash_auto: defaults.gpu_crash_auto,
-            game_display: defaults.game_display,
-            game_display_name: defaults.game_display_name,
-            custom_env: defaults.custom_env,
-            renderer: defaults.renderer,
-            resizable_bar: defaults.resizable_bar,
-            ..self.clone()
-        }
-    }
-
-    /// Re-applies this machine's local and DLC fields onto a selected or
-    /// imported profile so switching/deleting never drops entitlements or
-    /// overwrites local paths.
-    pub(crate) fn with_local_from(&self, local: &Self) -> Self {
-        Self {
-            mfg_unlocker: local.mfg_unlocker.clone(),
-            ultimate_edition: local.ultimate_edition,
-            vice_city_pack: local.vice_city_pack,
-            game_language: local.game_language.clone(),
-            disable_native_mods: local.disable_native_mods,
-            auto_minimize: local.auto_minimize,
-            steadier_sound: local.steadier_sound,
-            auto_runtimes: local.auto_runtimes,
-            gpu_crash_diagnostics: local.gpu_crash_diagnostics,
-            gpu_crash_auto: local.gpu_crash_auto,
-            game_display: local.game_display.clone(),
-            game_display_name: local.game_display_name.clone(),
-            custom_env: local.custom_env.clone(),
-            renderer: local.renderer.clone(),
-            resizable_bar: local.resizable_bar,
-            ..self.clone()
-        }
-    }
+fn default_linux_runner() -> String {
+    "auto".into()
 }
 
 impl Default for LaunchOptions {
     fn default() -> Self {
         Self {
+            engine: USUAL_ENGINE.into(),
+            engine_chosen: false,
             console: "series-s".into(),
-            renderer: RENDERERS[0].into(),
-            resizable_bar: true,
             resolution: DEFAULT.into(),
-            skip_intro: true,
             stream_budget: None,
             card_budget: None,
-            kept_mips_mb: None,
-            ultimate_edition: false,
-            vice_city_pack: false,
             dlss_preset: DEFAULT.into(),
-            rr_preset: "auto".into(),
-            dlss_int8: "off".into(),
-            rt: "hardware".into(),
-            mip_bias: None,
-            subrender_workers: 0,
-            lazy_pipelines: false,
-            prepare_mode: "full".into(),
-            legacy_perf_overlay: None,
-            hide_pipeline_banner: false,
-            auto_minimize: true,
-            auto_runtimes: true,
-            game_language: "auto".into(),
-            ultrawide: false,
-            disable_native_mods: false,
-            no_letterbox: false,
-            allow_tearing: true,
-            vsync: false,
-            async_compute: true,
-            steadier_sound: false,
-            weather_fix: false,
-            rain_fix: true,
-            gpu_crash_diagnostics: false,
-            gpu_crash_auto: true,
-            ds_input: PlayStationInput::Auto,
-            ds_triggers: true,
-            ds_trigger_strength: "strong".into(),
-            ds_lightbar: "dynamic".into(),
-            ds_haptics: true,
+            subrender_workers: 8,
             dstorage_cache_gb: None,
-            use_mfg_unlocker: true,
+            use_mfg_unlocker: false,
             mfg_unlocker: PathBuf::new(),
+            display_mode: DEFAULT.into(),
             game_display: crate::displays::LAST.into(),
             game_display_name: String::new(),
-            custom_env: String::new(),
+            total_frame_rate: DEFAULT.into(),
+            advanced: String::new(),
+            linux_runner: default_linux_runner(),
+            use_gamemode: false,
         }
     }
 }
@@ -288,637 +122,369 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            preset: "ember".into(),
+            preset: "limberdev".into(),
             colors: Default::default(),
         }
     }
 }
 
-pub(crate) use crate::platform::system_language;
-fn default_language() -> String {
-    "auto".into()
-}
-
-// Shared with the importer's validation hints.
-pub(crate) const CONSOLES: &[&str] = &["series-x", "series-s"];
-pub(crate) const DLSS_PRESETS: &[&str] = &["default", "M", "L", "K", "J"];
-pub(crate) const RR_PRESETS: &[&str] = &["auto", "F", "E", "D", "default"];
-pub(crate) const DLSS_INT8_MODES: &[&str] = &[
-    "off", "auto-precision", "auto-performance", "m-int8", "m-perf", "l-int8", "l-perf",
-];
-/// `native` is `native/LimberDev-native.exe`, which draws from the game's own data. Windows only.
-pub(crate) const RENDERERS: &[&str] = &["normal", "native"];
-pub(crate) const PREPARE_MODES: &[&str] = &["full", "balanced", "fast"];
-pub(crate) const MIN_MEMORY_BUDGET_MB: u64 = 512;
-pub(crate) const MAX_BUDGET_MB: u64 = u64::MAX >> 20;
-pub(crate) const MAX_CACHE_GB: u64 = u64::MAX >> 30;
-
-pub const SUPPORTED_LANGUAGES: &[&str] = &[
-    "auto", "ar", "en", "zh-CN", "zh-TW", "es", "pt-BR", "fr", "de", "ru", "it", "pl", "tr", "ja", "ko", "vi",
-];
-
-pub const SUPPORTED_GAME_LANGUAGES: &[&str] = &[
-    "auto", "en-US", "fr-FR", "de-DE", "it-IT", "es-ES", "es-MX", "pt-BR", "pt-PT", "ru-RU",
-    "pl-PL", "ko-KR", "zh-CN", "zh-TW",
-];
-
-pub(crate) const TRIGGER_STRENGTHS: &[&str] = &["strong", "medium", "weak", "off"];
-pub(crate) const LIGHTBAR_MODES: &[&str] = &["dynamic", "off", "blue", "red", "amber", "magenta", "white"];
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct SettingsProfile {
-    pub launch: LaunchOptions,
-    pub settings: settings::Values,
-}
-
-impl SettingsProfile {
-    // Keep one representation per snapshot. Full fits the old launcher flag
-    // exactly and Off is the default. Other choices stay in the settings map.
-    pub(crate) fn store_overlay(&mut self) -> bool {
-        if self.settings.get("perf_overlay").is_some_and(|v| v == "off") {
-            self.settings.remove("perf_overlay");
-            self.launch.legacy_perf_overlay = None;
-            return true;
-        }
-        if self.settings.get("perf_overlay").is_some_and(|v| v == "full") {
-            self.settings.remove("perf_overlay");
-            self.launch.legacy_perf_overlay = Some(true);
-            return true;
-        }
-        if self.settings.contains_key("perf_overlay") || self.launch.legacy_perf_overlay == Some(false) {
-            return self.launch.legacy_perf_overlay.take().is_some();
-        }
-        false
-    }
-
-    // Older launchers refuse profiles carrying keys they do not know. The
-    // controller's options are this PC's own and never go into one; of the
-    // others, Off is the default of raw reflections, which 0.9.0 lacks.
-    pub(crate) fn store_defaults(&mut self) -> bool {
-        let before = self.settings.len();
-        self.settings.retain(|key, value| {
-            crate::settings::in_profiles(key)
-                && !((key == "raw_reflections" || key == "anti_lag") && value == "off")
-        });
-        self.settings.len() != before
-    }
-}
+/// The languages the launcher's window is translated into (launcher/src/lib/i18n/locales/<code>.json; English is the
+/// source text). The game takes each of them as LIMBERDEV_LANGUAGE too (pt as its pt-BR).
+pub const LANGUAGES: &[&str] = &["en", "fr", "es", "pt", "de", "ru"];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub struct Config {
-    #[cfg(target_os = "linux")]
-    pub(crate) linux: crate::platform::Options,
     pub paths: Paths,
     pub launch: LaunchOptions,
-    // Missing on disk means a pre-0.9.0 save, even though new configs start migrated.
-    #[serde(default, rename = "rainFixDefaultV090")]
-    pub rain_fix_default_v090: bool,
-    // The active profile lives in launch + settings.ini. Only inactive copies go in profiles.
-    #[serde(rename = "activeProfile", alias = "active_profile")]
-    pub active_profile: String,
-    pub profiles: BTreeMap<String, SettingsProfile>,
     pub theme: Theme,
-    #[serde(default = "default_language")]
+    /// The window's language: one of LANGUAGES, or "" to follow Windows' (the default).
     pub language: String,
-    #[serde(rename = "rememberWindowState")]
-    pub remember_window_state: bool,
+    /// The first start asked whether to make the shortcuts (Desktop and Start menu), whatever the answer: it is not
+    /// asked again. A config saved before the question existed reads false, so it is asked once.
+    #[serde(rename = "shortcutsAsked")]
+    pub shortcuts_asked: bool,
+    /// The folder LimberDev installed itself in when the player chose one (`selfinstall.rs`); empty: the default folder,
+    /// or not installed yet. A config saved before the field existed reads empty.
+    #[serde(rename = "installDir")]
+    pub install_dir: PathBuf,
+    /// The data folders used before, the last one first: kept each time the setting changes ([`Config::keep_folders`]),
+    /// so that the saves left there are found again.
+    #[serde(rename = "dataDirsUsed", skip_serializing_if = "Vec::is_empty")]
+    pub data_dirs_used: Vec<PathBuf>,
+    /// The window's first steps (the game's folder, LimberDev's files, the player's saves) are still to be shown: until their
+    /// Continue, and in a first config alone. One saved by an older launcher reads false: its player has been here before.
+    #[serde(rename = "firstSteps", skip_serializing_if = "std::ops::Not::not")]
+    pub first_steps: bool,
+    /// HDR was on in the launcher and off in F1 when the two became one setting ([`move_hdr`]): the window says that it is
+    /// off now, until that notice is closed.
+    #[serde(rename = "hdrLeftOff", skip_serializing_if = "std::ops::Not::not")]
+    pub hdr_left_off: bool,
+    /// What choosing PS5 Pro replaced, kept by the window (`SettingsStore.setGraphicsPreset`) to put it back when
+    /// another console is chosen; none while PS5 Pro is not on.
+    #[serde(rename = "ps5ProReplaced", skip_serializing_if = "Option::is_none")]
+    pub ps5_pro_replaced: Option<Replaced>,
+    /// The player's own values of the settings a profile sets, by key, from before a profile was chosen: "Custom" puts
+    /// them back (the window's `SettingsStore.applyProfile`). None while no profile replaced any.
+    #[serde(rename = "ownSettings", skip_serializing_if = "Option::is_none")]
+    pub own_settings: Option<settings::Values>,
+    /// The last version whose news were closed; empty in a config of a launcher that had none. A first start has its own
+    /// version here ([`Config::initial`]): the news are for a player who comes from another one.
+    #[serde(rename = "newsSeen")]
+    pub news_seen: String,
+    /// The ids of the team's messages already closed (message.rs), the newest last.
+    #[serde(rename = "messagesSeen", skip_serializing_if = "Vec::is_empty")]
+    pub messages_seen: Vec<String>,
+    /// Count this player's games by version (live_count.rs). On unless turned off, also in a config saved before.
+    #[serde(rename = "countPlays")]
+    pub count_plays: bool,
+    /// The notice that says so, with a button to say no, was closed or used: it is not shown again. A config saved before
+    /// the notice existed reads false, so that it is said once.
+    #[serde(rename = "countSaid")]
+    pub count_said: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            #[cfg(target_os = "linux")]
-            linux: Default::default(),
             paths: Paths::default(),
             launch: LaunchOptions::default(),
-            rain_fix_default_v090: true,
-            active_profile: "Default".into(),
-            profiles: BTreeMap::new(),
             theme: Theme::default(),
-            language: default_language(),
-            remember_window_state: true,
+            language: String::new(),
+            shortcuts_asked: false,
+            install_dir: PathBuf::new(),
+            data_dirs_used: Vec::new(),
+            first_steps: false,
+            hdr_left_off: false,
+            ps5_pro_replaced: None,
+            own_settings: None,
+            news_seen: String::new(),
+            messages_seen: Vec::new(),
+            count_plays: true,
+            count_said: false,
         }
     }
 }
 
+/// Settings a choice wrote, by key, each with the value it had before.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Replaced {
+    pub before: settings::Values,
+    pub wrote: settings::Values,
+}
+
 impl Config {
+    /// The config of a first start: the paths found beside the launcher, and the console profile its card's memory calls
+    /// for (`pcsetup::initial_console`; a saved config is never changed by it). The drives are looked at once the window
+    /// is there ([`Config::found_game`]).
     pub fn initial(base: &Path) -> Self {
-        let mut config = crate::platform::initial(base);
-        config.migrate_profiles();
-        config
+        Self::initial_with(base, &GameSearch::beside_the_launcher(), vram_of_this_pc())
     }
 
-    // Recover old GB-as-MB entries even in inactive profiles, before a
-    // switch can restore them. The texture cache has its own smaller range.
-    pub(crate) fn normalize_memory_budgets(&mut self) -> bool {
-        let mut changed = false;
-        for launch in std::iter::once(&mut self.launch)
-            .chain(self.profiles.values_mut().map(|profile| &mut profile.launch))
-        {
-            for budget in [&mut launch.stream_budget, &mut launch.card_budget] {
-                if budget.is_some_and(|mb| mb < MIN_MEMORY_BUDGET_MB) {
-                    *budget = None;
-                    changed = true;
-                }
-            }
+    fn initial_with(base: &Path, search: &GameSearch, vram_bytes: Option<usize>) -> Self {
+        let from_env = |key| {
+            env::var_os(key)
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        };
+        let cwd = env::current_dir().ok();
+        let launcher = env::current_exe().ok();
+        let beside = launcher.as_deref().and_then(Path::parent);
+        let game_dir = search.env_dir.clone().or_else(|| search.find()).unwrap_or_default();
+        let limberdev_exe = limberdev_exe_in([beside, cwd.as_deref(), Some(game_dir.as_path())].into_iter().flatten());
+        let data_dir = from_env("LIMBERDEV_DATA_DIR")
+            .unwrap_or_else(|| default_data_dir(beside, &game_dir, base));
+        #[cfg(target_os = "linux")]
+        let wine_prefix = crate::linux::default_wine_prefix(base);
+        #[cfg(not(target_os = "linux"))]
+        let wine_prefix = PathBuf::new();
+        Self {
+            paths: Paths {
+                game_dir,
+                limberdev_exe,
+                data_dir,
+                cache_dir: from_env("LIMBERDEV_CACHE_DIR").unwrap_or_else(|| default_cache_dir(beside, base)),
+                shader_replace: from_env("LIMBERDEV_SHADER_REPLACE").unwrap_or_default(),
+                wine_prefix,
+                proton_path: PathBuf::new(),
+            },
+            launch: LaunchOptions {
+                console: crate::pcsetup::initial_console(vram_bytes).into(),
+                ..LaunchOptions::default()
+            },
+            news_seen: crate::updater::CURRENT_VERSION.into(),
+            first_steps: true,
+            ..Self::default()
         }
-        changed
-    }
-
-    pub(crate) fn migrate_rain_fix(&mut self) -> bool {
-        if self.rain_fix_default_v090 {
-            return false;
-        }
-        // Older launchers serialized false even when the user never touched Rain Fix.
-        self.launch.rain_fix = true;
-        self.rain_fix_default_v090 = true;
-        true
-    }
-
-    pub(crate) fn migrate_overlay(&mut self) -> bool {
-        let mut dirty = false;
-        for profile in self.profiles.values_mut() {
-            dirty |= profile.store_overlay();
-        }
-        if let Some(on) = self.launch.legacy_perf_overlay {
-            if on && let Err(error) = data_dir(&self.paths.data_dir).and_then(|dir| settings::migrate_overlay(&dir)) {
-                // Keep the old input for retry if the data folder is unavailable.
-                eprintln!("Could not migrate the performance overlay: {error:#}");
-                return dirty;
-            }
-            self.launch.legacy_perf_overlay = None;
-            dirty = true;
-        }
-        dirty
-    }
-
-    pub(crate) fn migrate_profiles(&mut self) -> bool {
-        if self.active_profile != "Default" {
-            return false;
-        }
-        // Do not rewrite an untouched legacy config just to add profile metadata.
-        // Settings that no profile carries do not make one either: Default
-        // stays chosen beside them.
-        let data = &self.paths.data_dir;
-        let customized = self.launch.portable() != LaunchOptions::default()
-            || (!data.as_os_str().is_empty()
-                && settings::load(data)
-                    .map_or(true, |values| values.keys().any(|key| settings::in_profiles(key))));
-        if customized {
-            self.active_profile = (1..)
-                .map(|index| format!("Profile {index}"))
-                .find(|name| !self.profiles.keys().any(|key| key.eq_ignore_ascii_case(name)))
-                .expect("a free profile name");
-        }
-        customized
-    }
-
-    /// Read saved settings without migrating anything. Updates use this while they
-    /// own settings, and window restoration uses it before bootstrap takes the lock.
-    pub fn read_saved(base: &Path) -> Result<Option<Self>> {
-        let path = base.join("launcher-config.json");
-        match fs::read(&path) {
-            Ok(bytes) => Self::parse_saved(&bytes)
-                .map(Some)
-                .with_context(|| format!("Reading {}", path.display())),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error).with_context(|| format!("Opening {}", path.display())),
-        }
-    }
-
-    fn parse_saved(bytes: &[u8]) -> Result<Self> {
-        // Windows editors may add a UTF-8 byte order mark on each save.
-        let json = std::str::from_utf8(bytes)?;
-        Ok(serde_json::from_str(json.trim_start_matches('\u{feff}'))?)
-    }
-
-    // Older configs, hand-edited files, and inactive profiles can hold values
-    // this build rejects. Repair them before profile migration so one unknown
-    // value cannot turn a default config into "Profile 1", break profile
-    // switching, or block every save and the Play button.
-    fn repair_launch_options(launch: &mut LaunchOptions, scope: &str) -> bool {
-        let mut dirty = false;
-        let defaults = LaunchOptions::default();
-        let workers = launch.subrender_workers;
-        if workers != 0 && !(5..=8).contains(&workers) {
-            launch.subrender_workers = workers.clamp(5, 8);
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): subrender_workers {workers} -> {}",
-                launch.subrender_workers
-            );
-            dirty = true;
-        }
-        if launch.rt != "hardware" {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): rt {:?} -> \"hardware\"",
-                launch.rt
-            );
-            launch.rt = "hardware".into();
-            dirty = true;
-        }
-        let display = crate::displays::normalized(&launch.game_display);
-        if launch.game_display != display {
-            eprintln!("Repaired invalid launcher config ({scope}): game_display -> {:?}", crate::displays::kind(&display));
-            launch.game_display = display;
-            dirty = true;
-        }
-        if launch.game_display_name.chars().count() > 128 || launch.game_display_name.contains(char::is_control) {
-            eprintln!("Repaired invalid launcher config ({scope}): game_display_name -> \"\"");
-            launch.game_display_name.clear();
-            dirty = true;
-        }
-        if !SUPPORTED_GAME_LANGUAGES.contains(&launch.game_language.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): game_language {:?} -> \"auto\"",
-                launch.game_language
-            );
-            launch.game_language = "auto".into();
-            dirty = true;
-        }
-        if !CONSOLES.contains(&launch.console.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): console {:?} -> {:?}",
-                launch.console, defaults.console
-            );
-            launch.console = defaults.console;
-            dirty = true;
-        }
-        if !resolution_supported(&launch.resolution) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): resolution {:?} -> {:?}",
-                launch.resolution, DEFAULT
-            );
-            launch.resolution = DEFAULT.into();
-            dirty = true;
-        }
-        if !DLSS_PRESETS.contains(&launch.dlss_preset.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): dlss_preset {:?} -> {:?}",
-                launch.dlss_preset, DEFAULT
-            );
-            launch.dlss_preset = DEFAULT.into();
-            dirty = true;
-        }
-        if !RR_PRESETS.contains(&launch.rr_preset.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): rr_preset {:?} -> {:?}",
-                launch.rr_preset, defaults.rr_preset
-            );
-            launch.rr_preset = defaults.rr_preset;
-            dirty = true;
-        }
-        if !DLSS_INT8_MODES.contains(&launch.dlss_int8.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): dlss_int8 {:?} -> {:?}",
-                launch.dlss_int8, defaults.dlss_int8
-            );
-            launch.dlss_int8 = defaults.dlss_int8;
-            dirty = true;
-        }
-        if !PREPARE_MODES.contains(&launch.prepare_mode.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): prepare_mode {:?} -> {:?}",
-                launch.prepare_mode, defaults.prepare_mode
-            );
-            launch.prepare_mode = defaults.prepare_mode;
-            dirty = true;
-        }
-        if launch.mip_bias.is_some_and(|value| !value.is_finite()) {
-            eprintln!("Repaired invalid launcher config ({scope}): non-finite mip_bias -> None");
-            launch.mip_bias = None;
-            dirty = true;
-        }
-        if !budget_mb_supported(launch.stream_budget) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): stream_budget {:?} -> None",
-                launch.stream_budget
-            );
-            launch.stream_budget = None;
-            dirty = true;
-        }
-        if !budget_mb_supported(launch.card_budget) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): card_budget {:?} -> None",
-                launch.card_budget
-            );
-            launch.card_budget = None;
-            dirty = true;
-        }
-        if !dstorage_supported(launch.dstorage_cache_gb) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): dstorage_cache_gb {:?} -> None",
-                launch.dstorage_cache_gb
-            );
-            launch.dstorage_cache_gb = None;
-            dirty = true;
-        }
-        if !TRIGGER_STRENGTHS.contains(&launch.ds_trigger_strength.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): ds_trigger_strength {:?} -> {:?}",
-                launch.ds_trigger_strength, defaults.ds_trigger_strength
-            );
-            launch.ds_trigger_strength = defaults.ds_trigger_strength;
-            dirty = true;
-        }
-        if !LIGHTBAR_MODES.contains(&launch.ds_lightbar.as_str()) {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): ds_lightbar {:?} -> {:?}",
-                launch.ds_lightbar, defaults.ds_lightbar
-            );
-            launch.ds_lightbar = defaults.ds_lightbar;
-            dirty = true;
-        }
-        if launch
-            .kept_mips_mb
-            .is_some_and(|amount| !(1..=MAX_BUDGET_MB).contains(&amount))
-        {
-            eprintln!(
-                "Repaired invalid launcher config ({scope}): kept_mips_mb {:?} -> None",
-                launch.kept_mips_mb
-            );
-            launch.kept_mips_mb = None;
-            dirty = true;
-        }
-        if let Err(why) = custom_env(&launch.custom_env) {
-            eprintln!("Repaired invalid launcher config ({scope}): custom_env cleared ({why})");
-            launch.custom_env.clear();
-            dirty = true;
-        }
-        dirty
     }
 
     pub fn load(base: &Path) -> Result<Self> {
-        match Self::read_saved(base)? {
-            Some(mut config) => {
-                #[cfg(target_os = "linux")]
-                crate::platform::Environment::capture().populate(&mut config)?;
+        Self::load_with(base, &GameSearch::beside_the_launcher(), vram_of_this_pc)
+    }
+
+    /// The paths a longer look finds, on every drive but for `limit` at most: the folder with the game for a config that
+    /// has none, the whole game's for one that has not all of it ([`Config::load_with`]'s rules); then limberdev.exe, and
+    /// on a first start the data folder, when they are the found folder's. `None` when nothing changes.
+    pub fn found_game(&self, base: &Path, limit: Duration) -> Option<Paths> {
+        if !self.wants_game(&GameSearch::beside_the_launcher()) {
+            return None;
+        }
+        let (config, base) = (self.clone(), base.to_owned());
+        let (tell, told) = mpsc::channel();
+        // A drive that sleeps, or a network's, can hold one read for longer than the limit: it is left behind.
+        thread::spawn(move || {
+            let search = GameSearch { until: Some(Instant::now() + limit), ..GameSearch::of_this_pc() };
+            let _ = tell.send(config.found_game_with(&base, &search));
+        });
+        told.recv_timeout(limit + Duration::from_secs(1)).ok().flatten()
+    }
+
+    /// Whether the game's folder is still to be found: none is known, or it lacks something. Never while
+    /// LIMBERDEV_GAME_DIR is set, nor, for an incomplete one, while the size check is turned off.
+    fn wants_game(&self, search: &GameSearch) -> bool {
+        let skip_check =
+            search.skip_check || crate::diagnostics::file_check_skipped(&self.launch.advanced, None);
+        let folder = &self.paths.game_dir;
+        search.env_dir.is_none() && (folder.as_os_str().is_empty() || !skip_check && !search.is_complete(folder))
+    }
+
+    fn found_game_with(&self, base: &Path, search: &GameSearch) -> Option<Paths> {
+        if !self.wants_game(search) {
+            return None;
+        }
+        let known = !self.paths.game_dir.as_os_str().is_empty();
+        let game_dir = if known { search.find_complete() } else { search.find() }?;
+        let launcher = env::current_exe().ok();
+        let beside = launcher.as_deref().and_then(Path::parent);
+        let mut paths = Paths { game_dir, ..self.paths.clone() };
+        if paths.limberdev_exe.as_os_str().is_empty() {
+            paths.limberdev_exe = limberdev_exe_in([paths.game_dir.as_path()].into_iter());
+        }
+        if Self::saved_in(base).is_none() && paths.data_dir == default_data_dir(beside, Path::new(""), base) {
+            paths.data_dir = default_data_dir(beside, &paths.game_dir, base);
+        }
+        (paths != self.paths).then_some(paths)
+    }
+
+    /// `vram` is only asked when no config is saved yet (the first start).
+    fn load_with(base: &Path, search: &GameSearch, vram: impl FnOnce() -> Option<usize>) -> Result<Self> {
+        let path = base.join("launcher-config.json");
+        match fs::read(&path) {
+            Ok(bytes) => {
+                let mut config: Self = serde_json::from_slice(settings::without_bom(&bytes))
+                    .with_context(|| format!("Reading {}", path.display()))?;
                 let beside = env::current_exe()
                     .ok()
                     .and_then(|exe| exe.parent().map(Path::to_owned));
-                let mut dirty = crate::platform::migrate_core(&mut config.paths, beside.as_deref());
-                if !SUPPORTED_LANGUAGES.contains(&config.language.as_str()) {
-                    let fallback = default_language();
-                    eprintln!(
-                        "Repaired invalid launcher config: language {:?} -> {:?}",
-                        config.language, fallback
-                    );
-                    config.language = fallback;
-                    dirty = true;
+                let mut changed = migrate_core_exe(&mut config.paths, beside.as_deref());
+                // A language this launcher does not have (an edited file, a newer launcher's): follow Windows.
+                if !config.language.is_empty() && !LANGUAGES.contains(&config.language.as_str()) {
+                    config.language.clear();
+                    changed = true;
                 }
-                #[cfg(target_os = "linux")]
+                changed |= move_texture_sharpness(&bytes, &config.paths.data_dir);
+                changed |= move_hdr(&bytes, &mut config);
+                changed |= move_skip_intro(&bytes, &config.paths.data_dir);
+                // A count an earlier launcher offered and the game never took: the nearest it takes.
+                let workers = config.launch.subrender_workers.clamp(*WORKERS.start(), *WORKERS.end());
+                if workers != config.launch.subrender_workers {
+                    config.launch.subrender_workers = workers;
+                    changed = true;
+                }
+                // A saved config without the game's folder: look for it once more (a copy added since), beside the
+                // launcher only; the drives come later, as for the next one ([`Config::found_game`]).
+                if config.paths.game_dir.as_os_str().is_empty()
+                    && let Some(dir) = search.find()
                 {
-                    dirty |= config.linux.unlock();
+                    config.paths.game_dir = dir;
+                    changed = true;
                 }
-                dirty |= config.normalize_memory_budgets();
-                dirty |= config.migrate_rain_fix();
-                dirty |= config.migrate_overlay();
-                dirty |= Self::repair_launch_options(&mut config.launch, "active");
-                for (name, profile) in &mut config.profiles {
-                    dirty |= profile.store_defaults();
-                    dirty |= Self::repair_launch_options(&mut profile.launch, name);
+                // A saved game folder without the whole game (a lone copy of the game's exe was taken for it, as
+                // 2.0.0 did with an exe in Downloads): a folder with the whole game found elsewhere replaces it.
+                // PLAY only warns about an incomplete folder; a complete one, picked or found, is never changed, nor
+                // is anything while LIMBERDEV_GAME_DIR is set or the size check is turned off.
+                if !config.paths.game_dir.as_os_str().is_empty()
+                    && config.wants_game(search)
+                    && let Some(dir) = search.find_complete()
+                {
+                    config.paths.game_dir = dir;
+                    changed = true;
                 }
-                let migrated = config.migrate_profiles();
-                if !theme_preset_supported(&config.theme.preset) {
-                    let fallback = Theme::default().preset;
-                    eprintln!(
-                        "Repaired invalid launcher config: theme.preset {:?} -> {:?}",
-                        config.theme.preset, fallback
-                    );
-                    config.theme.preset = fallback;
-                    dirty = true;
-                }
-                let colors = config.theme.colors.len();
-                config
-                    .theme
-                    .colors
-                    .retain(|key, value| valid_theme_color(key, value));
-                if config.theme.colors.len() != colors {
-                    eprintln!(
-                        "Repaired invalid launcher config: dropped {} invalid theme color(s)",
-                        colors - config.theme.colors.len()
-                    );
-                    dirty = true;
-                }
-                if (migrated || dirty) && let Err(error) = config.save(base) {
-                    eprintln!("Could not save repaired launcher config: {error:#}");
+                if changed {
+                    let _ = config.save(base);
                 }
                 Ok(config)
             }
-            None => {
-                crate::platform::ready(base)?;
-                Ok(Self::initial(base))
-            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::initial_with(base, search, vram())),
+            Err(error) => Err(error).with_context(|| format!("Opening {}", path.display())),
         }
     }
 
     pub fn save(&self, base: &Path) -> Result<()> {
         self.validate()?;
-        #[cfg(target_os = "linux")]
-        let saved = &crate::platform::for_storage(self);
-        #[cfg(windows)]
-        let saved = self;
-        let mut bytes = serde_json::to_vec_pretty(saved)?;
+        let mut bytes = serde_json::to_vec_pretty(self)?;
         bytes.push(b'\n');
-        write_config(&base.join("launcher-config.json"), &bytes, backup_unreadable)
+        settings::atomic_write(&base.join("launcher-config.json"), &bytes)
+    }
+
+    /// The config saved in `folder`, read as it is: nothing is looked for, brought up to date or written back.
+    pub fn saved_in(folder: &Path) -> Option<Self> {
+        let bytes = fs::read(folder.join("launcher-config.json")).ok()?;
+        serde_json::from_slice(settings::without_bom(&bytes)).ok()
+    }
+
+    /// Before this config replaces `saved`, the one on disk: the data folder it leaves joins those used before, and none
+    /// that `saved` knew is lost (the window may not know them all).
+    pub fn keep_folders(&mut self, saved: &Self) {
+        const MOST: usize = 10;
+        let known = [&saved.paths.data_dir].into_iter().chain(&self.data_dirs_used).chain(&saved.data_dirs_used);
+        let mut kept: Vec<PathBuf> = Vec::new();
+        for dir in known {
+            let same = |other: &PathBuf| other.as_os_str().eq_ignore_ascii_case(dir.as_os_str());
+            if !dir.as_os_str().is_empty() && !same(&self.paths.data_dir) && !kept.iter().any(same) {
+                kept.push(dir.clone());
+            }
+        }
+        kept.truncate(MOST);
+        self.data_dirs_used = kept;
     }
 
     pub fn validate(&self) -> Result<()> {
-        #[cfg(target_os = "linux")]
-        self.linux.overrides()?;
         let options = &self.launch;
         ensure!(
-            CONSOLES.contains(&options.console.as_str()),
+            matches!(options.engine.as_str(), USUAL_ENGINE | crate::native_engine::NATIVE),
+            "Choose an engine"
+        );
+        ensure!(
+            matches!(options.console.as_str(), "series-x" | "series-s"),
             "Choose a console"
         );
         ensure!(
-            RENDERERS.contains(&options.renderer.as_str()),
-            "Choose a renderer"
-        );
-        ensure!(
-            resolution_supported(&options.resolution),
+            options.resolution == DEFAULT
+                || SETTINGS.iter().any(|def| {
+                    def.key == "resolution"
+                        && def
+                            .choices
+                            .iter()
+                            .any(|choice| choice.text == options.resolution)
+                }),
             "Choose a supported resolution"
         );
         ensure!(
-            DLSS_PRESETS.contains(&options.dlss_preset.as_str()),
+            matches!(
+                options.dlss_preset.as_str(),
+                "default" | "M" | "L" | "K" | "J" | "E" | "D" | "C" | "B" | "A"
+            ),
             "Choose a supported DLSS preset"
         );
         ensure!(
-            RR_PRESETS.contains(&options.rr_preset.as_str()),
-            "Choose a supported DLSS RR preset"
+            matches!(options.display_mode.as_str(), "default" | "borderless" | "windowed"),
+            "Choose a display mode"
         );
         ensure!(
-            DLSS_INT8_MODES.contains(&options.dlss_int8.as_str()),
-            "Choose a supported DLSS INT8 mode"
+            matches!(
+                options.total_frame_rate.as_str(),
+                "default" | "auto" | "60" | "90" | "116" | "120" | "138" | "144" | "158" | "165" | "180" | "224" | "240"
+            ),
+            "Choose a total frame-rate cap"
         );
         ensure!(
-            matches!(options.rt.as_str(), "hardware" | "off"),
-            "Choose a ray tracing mode"
+            options.linux_runner.is_empty()
+                || matches!(options.linux_runner.as_str(), "auto" | "umu" | "proton" | "wine"),
+            "Choose a Linux runner"
         );
         ensure!(
-            SUPPORTED_LANGUAGES.contains(&self.language.as_str()),
-            "Choose a supported launcher language"
-        );
-        ensure!(
-            SUPPORTED_GAME_LANGUAGES.contains(&options.game_language.as_str()),
-            "Choose a supported game language"
-        );
-        ensure!(
-            options.mip_bias.is_none_or(f32::is_finite),
-            "Mip bias must be a finite number"
-        );
-        ensure!(
-            PREPARE_MODES.contains(&options.prepare_mode.as_str()),
-            "Choose a supported shader preparation mode"
-        );
-        ensure!(
-            matches!(options.subrender_workers, 0 | 5..=8),
-            "Choose Auto to match your CPU or select 5 to 8 rendering threads."
+            WORKERS.contains(&options.subrender_workers),
+            "Subrender workers must be between 5 and 8"
         );
         for (label, value) in [
             ("Stream budget", options.stream_budget),
             ("Card budget", options.card_budget),
         ] {
             ensure!(
-                budget_mb_supported(value),
-                "{label} must be at least {MIN_MEMORY_BUDGET_MB} MB (in megabytes, e.g. 6144 for 6 GB)"
+                value.is_none_or(|amount| (1..=(u64::MAX >> 20)).contains(&amount)),
+                "{label} must be a positive number of MB"
             );
         }
         ensure!(
-            dstorage_supported(options.dstorage_cache_gb),
+            options
+                .dstorage_cache_gb
+                .is_none_or(|amount| amount <= (u64::MAX >> 30)),
             "DirectStorage cache cap is too large"
         );
-        custom_env(&options.custom_env)?;
-        ensure!(theme_preset_supported(&self.theme.preset), "Unknown theme");
-        for (key, value) in &self.theme.colors {
-            ensure!(valid_theme_color(key, value), "Invalid theme color {key}");
-        }
-        Ok(())
-    }
-}
-
-fn resolution_supported(value: &str) -> bool {
-    value == DEFAULT
-        || SETTINGS.iter().any(|def| {
-            def.key == "resolution" && def.choices.iter().any(|choice| choice.text == value)
-        })
-}
-
-fn theme_preset_supported(value: &str) -> bool {
-    matches!(
-        value,
-        "ember" | "obsidian" | "paper" | "vice" | "ocean" | "leonida" | "zinc" | "chalk"
-    )
-}
-
-fn valid_theme_color(key: &str, value: &str) -> bool {
-    let digits = value.strip_prefix('#').unwrap_or("");
-    THEME_TOKENS.contains(&key)
-        && digits.len() == 6
-        && digits.bytes().all(|digit| digit.is_ascii_hexdigit())
-}
-
-fn budget_mb_supported(amount: Option<u64>) -> bool {
-    amount.is_none_or(|amount| (MIN_MEMORY_BUDGET_MB..=MAX_BUDGET_MB).contains(&amount))
-}
-
-fn dstorage_supported(amount: Option<u64>) -> bool {
-    amount.is_none_or(|amount| amount <= MAX_CACHE_GB)
-}
-
-fn read_existing(path: &Path) -> Result<Option<Vec<u8>>> {
-    // A scanner can briefly hold the file open, as persist_staged already
-    // allows for on replace; give reads the same bounded retry so a save
-    // that used to succeed does not start failing on a transient lock.
-    let mut retries = 20;
-    loop {
-        match fs::read(path) {
-            Ok(bytes) => return Ok(Some(bytes)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error)
-                if error.kind() == std::io::ErrorKind::PermissionDenied && retries > 0 =>
-            {
-                retries -= 1;
-                std::thread::sleep(std::time::Duration::from_millis(25));
-            }
-            Err(error) => {
-                return Err(error).with_context(|| format!("Opening {}", path.display()));
-            }
-        }
-    }
-}
-
-fn write_config(
-    path: &Path,
-    bytes: &[u8],
-    backup: impl FnOnce(&Path, &[u8]) -> Result<()>,
-) -> Result<()> {
-    let existing = read_existing(path)?;
-    // Parseable settings with invalid values are repaired on load.
-    if let Some(original) = &existing && Config::parse_saved(original).is_err() {
-        backup(path, original)?;
-    }
-    let staged = settings::stage_write(path, bytes)?;
-    // An editor can change the file outside the launcher lock. Recheck
-    // before every replacement attempt, including retries after a lock.
-    settings::persist_staged(staged, path, || {
         ensure!(
-            read_existing(path)? == existing,
-            "{} changed while saving; refusing to overwrite it",
-            path.display()
+            self.language.is_empty() || LANGUAGES.contains(&self.language.as_str()),
+            "Unknown language"
         );
-        Ok(())
-    })
-}
-
-/// Bootstrap falls back to defaults on a parse error. Preserve the original
-/// bytes before the first save so the user can still repair the file.
-fn backup_unreadable(path: &Path, bytes: &[u8]) -> Result<()> {
-    use std::io::Write;
-
-    for index in 0u64.. {
-        let name = if index == 0 {
-            "launcher-config.json.bak".to_owned()
-        } else {
-            format!("launcher-config.json.bak.{index}")
-        };
-        let backup = path.with_file_name(name);
-        let context = || format!("Preserving unreadable {} as {}", path.display(), backup.display());
-        let mut file = match fs::File::create_new(&backup) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error).with_context(context),
-        };
-        if let Err(error) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-            drop(file);
-            let _ = fs::remove_file(&backup);
-            return Err(error).with_context(context);
+        ensure!(
+            matches!(
+                self.theme.preset.as_str(),
+                "limberdev" | "ember" | "obsidian" | "paper" | "zinc" | "chalk"
+            ),
+            "Unknown theme"
+        );
+        for (key, value) in &self.theme.colors {
+            let digits = value.strip_prefix('#').unwrap_or("");
+            ensure!(
+                THEME_TOKENS.contains(&key.as_str())
+                    && digits.len() == 6
+                    && digits.bytes().all(|digit| digit.is_ascii_hexdigit()),
+                "Invalid theme color {key}"
+            );
         }
-        eprintln!(
-            "Preserved unreadable {} as {}",
-            path.display(),
-            backup.display()
-        );
-        return Ok(());
+        Ok(())
     }
-    unreachable!("a free backup name always exists")
 }
 
 pub fn absolute(path: &Path) -> Result<PathBuf> {
-    ensure!(path.is_absolute(), "Choose an absolute path");
+    ensure!(path.is_absolute(), refused("relative"));
     // Keep the user-facing Windows path syntax for arguments and environment variables.
     Ok(path.to_owned())
 }
 
 fn is_in_source_tree(path: &Path) -> bool {
-    // Test fixtures can live under the checkout when TMP is on the build drive.
-    // Still check markers inside each fixture, including the path picker contract.
-    #[cfg(test)]
-    let temp = env::temp_dir().canonicalize().ok();
-    let mut ancestors = path.ancestors();
-    #[cfg(test)]
-    let mut ancestors = ancestors.by_ref().take_while(|dir| Some(*dir) != temp.as_deref());
-    ancestors.any(|dir| dir.join(".larp-root").is_file())
+    path.ancestors().any(|dir| dir.join(".limberdev-root").is_file())
 }
 
 pub fn writable_dir(path: &Path) -> Result<PathBuf> {
@@ -926,75 +492,122 @@ pub fn writable_dir(path: &Path) -> Result<PathBuf> {
     let parent = path
         .ancestors()
         .find(|dir| dir.exists())
-        .context("This drive does not exist")?;
+        .with_context(|| refused("drive"))?;
     let resolved = parent.canonicalize()?;
-    ensure!(resolved.is_dir(), "{} is a file", parent.display());
+    ensure!(resolved.is_dir(), refused("file"));
     ensure!(
         !is_in_source_tree(&resolved),
-        "Choose a folder outside the LimberDev source tree"
+        "Choose a folder outside the LIMBERDEV source tree"
     );
     Ok(path)
 }
 
+/// The game's own id: a data folder holding it is one limberdev.exe writes (saves, settings).
+const TITLE_ID: &str = "7952987A";
+
+/// Where the saves and settings live when nothing says: the package's `data\` (the parent of `bin\` that holds
+/// the launcher, or the launcher's own folder), else the game folder's `data\` only when it already holds the game's
+/// id (the game dump has a `data\` of its own, with `ttdb`, that must never be taken for it), else the launcher's
+/// config folder.
+fn default_data_dir(beside: Option<&Path>, game_dir: &Path, base: &Path) -> PathBuf {
+    let packaged = beside
+        .into_iter()
+        .flat_map(|dir| [dir.parent().map(|p| p.join("data")), Some(dir.join("data"))])
+        .flatten()
+        .find(|dir| dir.is_absolute() && dir.join(TITLE_ID).is_dir());
+    if let Some(dir) = packaged {
+        return dir;
+    }
+    let in_game = game_dir.join("data");
+    if in_game.is_absolute() && in_game.join(TITLE_ID).is_dir() {
+        return in_game;
+    }
+    base.join("data")
+}
+
+/// Where the pipelines and shaders live when nothing says: the package's `cache\` (beside the `data\` that holds the
+/// game's id, the parent of `bin\`), the folder the package's `.bat` files use, so the launcher and a start without
+/// it share one warm cache; else the launcher's config folder.
+fn default_cache_dir(beside: Option<&Path>, base: &Path) -> PathBuf {
+    beside
+        .into_iter()
+        .flat_map(|dir| [dir.parent().map(Path::to_path_buf), Some(dir.to_path_buf())])
+        .flatten()
+        .find(|root| root.is_absolute() && root.join("data").join(TITLE_ID).is_dir())
+        .map(|root| root.join("cache"))
+        .unwrap_or_else(|| base.join("cache"))
+}
+
 pub fn data_dir(path: &Path) -> Result<PathBuf> {
-    ensure!(
-        !path.as_os_str().is_empty(),
-        "Choose the data directory in Settings → Launcher → Folders first."
-    );
     let dir = writable_dir(path)?;
     writable_dir(&dir.join("7952987A"))?;
     Ok(dir)
 }
 
-/// A custom runner may have any name, including in the title directory.
-/// Check both the saved name and the file it points at before launching (#1456).
-pub fn validate_runner_target(path: &Path) -> Result<()> {
-    let resolved = path.canonicalize().ok();
-    check_runner_names(path, resolved.as_deref())
+/// What a path the launcher needs and that was never chosen says: which one, and where it is chosen ({exe}: `GAME_EXE`).
+/// The front end translates them (`<lang>.backend.json`; scripts/check_i18n.py reads them here) and offers a button to
+/// that page for any text with "is not set. Choose it in Settings" (`missingPath` in src/lib/state/playView.ts).
+const NOT_SET: &[(&str, &str)] = &[
+    ("gameDir", "Your GTA VI folder is not set. Choose it in Settings → Game & Paths: the folder that contains {exe}."),
+    ("limberdevExe", "limberdev.exe (LimberDev core) is not set. Choose it in Settings → Game & Paths."),
+    ("dataDir", "The data folder (saves and settings) is not set. Choose it in Settings → Game & Paths."),
+    ("cacheDir", "The shader cache folder is not set. Choose it in Settings → Game & Paths."),
+];
+
+/// Why a path was not taken, by its name or by what is wrong with it. Translated like [`NOT_SET`].
+const REFUSED: &[(&str, &str)] = &[
+    ("gameDir", "The game is not in this folder: it has no {exe}."),
+    ("gone", "This folder is not there. If it is on another drive, connect that drive first."),
+    ("closed", "This folder cannot be read: this account is not allowed to."),
+    ("limberdevExe", "This is not LimberDev's core: choose limberdev.exe."),
+    ("shaderReplace", "This folder does not exist."),
+    ("mfgUnlocker", "Choose a .dll file."),
+    ("relative", "Write the whole path, with its drive."),
+    ("drive", "This drive does not exist."),
+    ("file", "This is a file, not a folder."),
+];
+
+fn refused(why: &str) -> String {
+    let text = REFUSED.iter().find(|(name, _)| *name == why).map_or(why, |(_, text)| text);
+    text.replace("{exe}", GAME_EXE)
 }
 
-fn check_runner_names(path: &Path, resolved: Option<&Path>) -> Result<()> {
-    const LAUNCHER: &str =
-        "That is the launcher itself. Check the LimberDev core in Settings → Launcher → Folders.";
-    for candidate in std::iter::once(path).chain(resolved) {
-        if let Some(name) = candidate.file_name() {
-            ensure!(
-                !name.eq_ignore_ascii_case(GAME_EXE),
-                "Check the LimberDev core in Settings → Launcher → Folders."
-            );
-            ensure!(
-                !["LimberDev-launcher.exe", "LimberDev-launcher.exe", "larp-launcher.exe"]
-                    .iter()
-                    .any(|own| name.eq_ignore_ascii_case(own)),
-                LAUNCHER
-            );
-        }
+/// Why a folder without the game's exe was not taken, by its name in [`REFUSED`]: a drive that is not connected is not a
+/// folder without the game in it.
+fn no_game_in(dir: &Path) -> &'static str {
+    match fs::read_dir(dir) {
+        Ok(_) => "gameDir",
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => "closed",
+        Err(_) if dir.is_file() => "file",
+        Err(_) => "gone",
     }
-    if let Some(given) = resolved
-        && let Ok(current) = env::current_exe().and_then(|p| p.canonicalize())
+}
+
+/// Refuses an empty path the launcher needs, by name (`NOT_SET`).
+pub fn ensure_set(key: &str, path: &Path) -> Result<()> {
+    if path.as_os_str().is_empty()
+        && let Some((_, text)) = NOT_SET.iter().find(|(name, _)| *name == key)
     {
-        ensure!(given != current, LAUNCHER);
+        anyhow::bail!(text.replace("{exe}", GAME_EXE));
     }
     Ok(())
 }
 
 pub fn validate_path(key: &str, path: &Path) -> Result<()> {
+    ensure_set(key, path)?;
     match key {
         "gameDir" => {
-            ensure!(
-                absolute(path)?.join(GAME_EXE).is_file(),
-                "Select the folder containing {GAME_EXE}"
-            );
+            let dir = absolute(path)?;
+            ensure!(dir.join(GAME_EXE).is_file(), refused(no_game_in(&dir)));
         }
-        "larpExe" => {
+        "limberdevExe" => {
             ensure!(
                 absolute(path)?.is_file()
                     && path
                         .extension()
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
-                "Check the LimberDev core in Settings → Launcher → Folders."
+                refused(key)
             );
-            validate_runner_target(path)?;
         }
         "dataDir" => {
             data_dir(path)?;
@@ -1002,494 +615,662 @@ pub fn validate_path(key: &str, path: &Path) -> Result<()> {
         "cacheDir" => {
             writable_dir(path)?;
         }
-        "modsDir" => {
-            ensure!(
-                path.as_os_str().is_empty() || absolute(path)?.is_dir(),
-                "Select a mods folder"
-            );
-        }
         "shaderReplace" => {
             ensure!(
                 path.as_os_str().is_empty() || absolute(path)?.is_dir(),
-                "Select a shader replacement folder"
+                refused(key)
             );
         }
-        "bindings" | "mfgUnlocker" => {
-            let ext = if key == "bindings" { "ini" } else { "dll" };
+        "mfgUnlocker" => {
+            let ext = "dll";
             ensure!(
                 path.as_os_str().is_empty()
                     || (absolute(path)?.is_file()
                         && path
                             .extension()
                             .is_some_and(|given| given.eq_ignore_ascii_case(ext))),
-                "Select an existing .{ext} file"
+                refused(key)
             );
+        }
+        "winePrefix" => {
+            if !path.as_os_str().is_empty() {
+                writable_dir(path)?;
+            }
+        }
+        "protonPath" => {
+            #[cfg(target_os = "linux")]
+            crate::linux::validate_runner_path(path)?;
+            #[cfg(not(target_os = "linux"))]
+            ensure!(path.as_os_str().is_empty() || absolute(path)?.exists(), "Choose an existing path");
         }
         _ => anyhow::bail!("Unknown path field"),
     }
     Ok(())
 }
 
-#[cfg(any(windows,test))]
-pub fn migrate_core_exe(paths: &mut Paths, beside: Option<&Path>) -> bool {
-    migrate_core_for_build(paths, beside, env!("LimberDev_BUILD_ID"))
-}
-
-#[cfg(any(windows,test))]
-fn migrate_core_for_build(paths: &mut Paths, beside: Option<&Path>, build: &str) -> bool {
-    // A release must not persist an unverified replacement before the UI can
-    // present the choice. Local dev builds have no comparable release stamp.
-    let replacement = |path: &Path| {
-        validate_path("larpExe", path).is_ok()
-            && (build == "dev" || crate::updater::installed_build_id(path).as_deref() == Some(build))
-    };
-    let is_legacy_name = paths
-        .larp_exe
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| ["larp.exe", "LimberDev.exe"].iter().any(|old| n.eq_ignore_ascii_case(old)));
-    if is_legacy_name
-        && let Some(parent) = paths.larp_exe.parent()
-    {
-        let sibling = parent.join("LimberDev.exe");
-        if replacement(&sibling) {
-            paths.larp_exe = sibling;
-            return true;
-        }
-    }
-    if (paths.larp_exe.as_os_str().is_empty() || !paths.larp_exe.is_file())
-        && let Some(dir) = beside
-    {
-        let beside_LimberDev = dir.join("LimberDev.exe");
-        if replacement(&beside_LimberDev) {
-            paths.larp_exe = beside_LimberDev;
-            return true;
-        }
+/// The runtime's exe as configured stays as it is: the runtime is limberdev.exe, and the launcher (LimberDevLauncher.exe) is
+/// never taken for it (an older rule moved a configured limberdev.exe to a limberdev-core.exe beside it, which is now the
+/// launcher itself and made it start itself again and again). A configured path that is this launcher is cleared.
+pub fn migrate_core_exe(paths: &mut Paths, _beside: Option<&Path>) -> bool {
+    if !paths.limberdev_exe.as_os_str().is_empty() && is_this_launcher(&paths.limberdev_exe) {
+        paths.limberdev_exe = PathBuf::new();
+        return true;
     }
     false
 }
 
+/// The game's own texture sharpness in settings.ini, which SETTINGS and the game's F1 menu share.
+const TEXTURE_SHARPNESS: &str = "texture_sharpness";
+
+/// The launcher had a texture sharpness of its own until 2.2.0 (`launch.textureSharpness`, passed as LIMBERDEV_MIP_BIAS).
+/// What was chosen there goes to the game's setting, unless that one has a choice already. True once this is settled:
+/// `saved` (launcher-config.json's bytes) is then written again without it, so it is done once.
+fn move_texture_sharpness(saved: &[u8], data_dir: &Path) -> bool {
+    let old = serde_json::from_slice::<serde_json::Value>(settings::without_bom(saved)).unwrap_or_default();
+    let value = match old.pointer("/launch/textureSharpness").and_then(|value| value.as_str()) {
+        Some("auto") => "full",
+        Some("auto-soft") => "soft",
+        _ => return false,
+    };
+    give_to_game(data_dir, TEXTURE_SHARPNESS, value)
+}
+
+/// The game's own HDR in settings.ini, which SETTINGS and the game's F1 menu share.
+const HDR: &str = "hdr";
+
+/// HDR was the launcher's own until 2.2.0 (`launch.hdr`, passed as LIMBERDEV_HDR, which held F1's row). Turned on there, it
+/// goes to the game's setting, as the sharpness above; "off" passed nothing, so there is nothing to say of it. Off in F1,
+/// which the launcher's went over: F1's choice stays, the picture changes, and the window says it.
+fn move_hdr(saved: &[u8], config: &mut Config) -> bool {
+    let old = serde_json::from_slice::<serde_json::Value>(settings::without_bom(saved)).unwrap_or_default();
+    let on = old.pointer("/launch/hdr").and_then(|value| value.as_str()) == Some("on");
+    let data = &config.paths.data_dir;
+    if !on || !give_to_game(data, HDR, "on") {
+        return false;
+    }
+    config.hdr_left_off = settings::load(data).is_ok_and(|now| now.get(HDR).is_some_and(|hdr| hdr == "off"));
+    true
+}
+
+/// Writes `key` in settings.ini unless it has a choice there already; false where it could not be settled.
+fn give_to_game(data_dir: &Path, key: &str, value: &str) -> bool {
+    !data_dir.as_os_str().is_empty()
+        && settings::load(data_dir).is_ok_and(|now| {
+            now.contains_key(key)
+                || settings::save(data_dir, &settings::Values::from([(key.to_owned(), value.to_owned())])).is_ok()
+        })
+}
+
+/// "Skip intro movies" was the launcher's own until 2.2.0 (`launch.skipIntro`). Turned on there, it goes to the option the
+/// game has for it, unless that one has a choice already. True once this is settled, as for the sharpness above.
+fn move_skip_intro(saved: &[u8], data_dir: &Path) -> bool {
+    let old = serde_json::from_slice::<serde_json::Value>(settings::without_bom(saved)).unwrap_or_default();
+    let on = old.pointer("/launch/skipIntro").and_then(|value| value.as_bool()) == Some(true);
+    if !on || data_dir.as_os_str().is_empty() {
+        return false;
+    }
+    let choice = settings::Values::from([(settings::SKIP_INTRO.into(), "1".into())]);
+    settings::load_menu(data_dir).contains_key(settings::SKIP_INTRO) || settings::save_menu(data_dir, &choice).is_ok()
+}
+
+/// Whether `file` is this launcher's own exe (LimberDevLauncher.exe): it must never be taken for the game's runtime, which
+/// it would start again and again.
+fn is_this_launcher(file: &std::path::Path) -> bool {
+    let canon = |p: &std::path::Path| std::fs::canonicalize(p).ok();
+    std::env::current_exe().ok().and_then(|me| canon(&me)).is_some_and(|me| canon(file) == Some(me))
+}
+
+/// The first `limberdev.exe` of `dirs`, or of the `bin` in them: the game's runtime. The launcher is LimberDevLauncher.exe, never taken
+/// for it.
+fn limberdev_exe_in<'a>(dirs: impl Iterator<Item = &'a Path>) -> PathBuf {
+    dirs.filter(|dir| !dir.as_os_str().is_empty())
+        .flat_map(|dir| [dir.join("limberdev.exe"), dir.join("bin").join("limberdev.exe")])
+        .find(|file| file.is_file() && !is_this_launcher(file))
+        .unwrap_or_default()
+}
+
+/// This PC's card's own memory, read once for a first start's console profile. In the tests, none (the card of the PC
+/// they run on must not change what they check): they give theirs to `initial_with` and `load_with`.
+fn vram_of_this_pc() -> Option<usize> {
+    if cfg!(test) { None } else { crate::hardware::detect().vram() }
+}
+
+/// Where the game's folder is looked for, and what makes a folder the game's: the game's exe and every file of the
+/// package's manifest with its size (the check PC Setup and PLAY make, one stat a file). A lone copy of the exe (in
+/// Downloads, say) is only taken when no folder with the whole game is found, so PC Setup can say what it lacks.
+pub struct GameSearch<'a> {
+    /// The manifest a folder is checked against: `diagnostics::manifest()`, a short list in the tests.
+    pub files: &'a [crate::diagnostics::ManifestFile],
+    /// `LIMBERDEV_GAME_DIR`: taken as it is, and a saved folder is never replaced while it is set.
+    pub env_dir: Option<PathBuf>,
+    /// The size check is turned off (`LIMBERDEV_SKIP_FILE_CHECK`, another packaging on purpose): the first folder with
+    /// the game's exe is taken, as before.
+    pub skip_check: bool,
+    /// The folders the launcher starts from: the working folder, its exe's folder and that folder's parent.
+    pub nearby: Vec<PathBuf>,
+    /// Where to look further, a few levels down (`search_roots`).
+    pub roots: Vec<PathBuf>,
+    /// When to stop looking further.
+    pub until: Option<Instant>,
+}
+
+impl GameSearch<'static> {
+    /// This PC's: the environment, the launcher's folders and the usual places a copy is kept, on every drive.
+    pub fn of_this_pc() -> Self {
+        Self { roots: if cfg!(test) { Vec::new() } else { search_roots() }, ..Self::beside_the_launcher() }
+    }
+
+    /// The environment and the launcher's own folders: a few files to look at, before the window is there. In the tests,
+    /// nothing of the PC they run on (a game copied there must not change what they check).
+    pub fn beside_the_launcher() -> Self {
+        let env_set = |key| env::var_os(key).filter(|v| !v.is_empty());
+        let mut search = Self {
+            files: crate::diagnostics::manifest(),
+            env_dir: env_set("LIMBERDEV_GAME_DIR").map(PathBuf::from),
+            skip_check: crate::diagnostics::file_check_skipped(
+                "",
+                env::var(crate::diagnostics::SKIP_FILE_CHECK).ok().as_deref(),
+            ),
+            nearby: Vec::new(),
+            roots: Vec::new(),
+            until: None,
+        };
+        if cfg!(test) {
+            search.env_dir = None;
+            search.skip_check = false;
+            return search;
+        }
+        let beside = env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned));
+        search.nearby = [env::current_dir().ok(), beside.clone(), beside.as_deref().and_then(Path::parent).map(Path::to_owned)]
+            .into_iter()
+            .flatten()
+            .collect();
+        search
+    }
+}
+
+impl GameSearch<'_> {
+    fn has_exe(dir: &Path) -> bool {
+        dir.join(GAME_EXE).is_file()
+    }
+
+    /// Whether `dir` holds the whole game (only the exe when the size check is off).
+    pub fn is_complete(&self, dir: &Path) -> bool {
+        Self::has_exe(dir)
+            && (self.skip_check || crate::diagnostics::size_problems(dir, self.files).is_empty())
+    }
+
+    /// The game's folder: the first folder with the whole game (the launcher's folders first, then the usual
+    /// places); without one, the first folder holding the game's exe; `None` when no folder has the exe.
+    pub fn find(&self) -> Option<PathBuf> {
+        let mut first_exe = None;
+        self.walk(|dir| {
+            if !Self::has_exe(dir) {
+                return false;
+            }
+            first_exe.get_or_insert_with(|| dir.to_owned());
+            self.is_complete(dir)
+        })
+        .or(first_exe)
+    }
+
+    /// The first folder with the whole game, or `None`.
+    pub fn find_complete(&self) -> Option<PathBuf> {
+        self.walk(|dir| self.is_complete(dir))
+    }
+
+    /// The folder with the whole game near `dir`, chosen by the player and without the game in it: one of the three above
+    /// it (they went a folder too far in), one inside it (they stopped too early), or one beside it. `None` too where
+    /// `dir` has the game, even one that differs a little: that is the player's to choose.
+    pub fn near(&self, dir: &Path) -> Option<PathBuf> {
+        const BESIDE: usize = 2000;
+        let has_game = Self::has_exe(dir)
+            && (self.skip_check || !crate::diagnostics::not_the_game(&crate::diagnostics::size_problems(dir, self.files)));
+        if self.env_dir.is_some() || !dir.is_absolute() || !dir.is_dir() || has_game {
+            return None;
+        }
+        let look = |nearby: Vec<PathBuf>, roots: Vec<PathBuf>| {
+            GameSearch { files: self.files, env_dir: None, skip_check: self.skip_check, nearby, roots, until: self.until }
+                .find_complete()
+        };
+        let beside = || {
+            let folders = fs::read_dir(dir.parent()?).ok()?.flatten().take(BESIDE).map(|entry| entry.path());
+            let mut folders: Vec<PathBuf> = folders.filter(|path| path != dir && path.is_dir()).collect();
+            folders.sort();
+            look(folders, Vec::new())
+        };
+        look(dir.ancestors().skip(1).take(3).map(Path::to_owned).collect(), vec![dir.to_owned()]).or_else(beside)
+    }
+
+    /// The first folder `wanted` accepts: the launcher's folders, then all the roots together, breadth first a few levels
+    /// down, skipping Windows' own folders: a slow drive does not keep the first levels of the next one waiting. Bounded
+    /// in depth, in folders looked at and in time (`until`).
+    fn walk(&self, mut wanted: impl FnMut(&Path) -> bool) -> Option<PathBuf> {
+        const DEPTH: usize = 4;
+        const MAX_FOLDERS: usize = 40_000;
+        if let Some(dir) = self.nearby.iter().find(|dir| wanted(dir)) {
+            return Some(dir.clone());
+        }
+        let skip = |name: &str| {
+            let n = name.to_ascii_lowercase();
+            n.starts_with('$')
+                || n.starts_with('.')
+                || matches!(
+                    n.as_str(),
+                    "windows" | "programdata" | "appdata" | "system volume information" | "recovery" | "node_modules"
+                        | "perflogs" | "msocache" | "windowsapps"
+                )
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut queue: std::collections::VecDeque<_> = self.roots.iter().map(|root| (root.clone(), 0usize)).collect();
+        while let Some((dir, depth)) = queue.pop_front() {
+            if seen.len() >= MAX_FOLDERS || self.until.is_some_and(|until| Instant::now() >= until) {
+                break;
+            }
+            // (A drive's Games is a root, and in its drive.)
+            if !seen.insert(dir.clone()) {
+                continue;
+            }
+            if wanted(&dir) {
+                return Some(dir);
+            }
+            if depth >= DEPTH {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let Ok(kind) = entry.file_type() else { continue };
+                if kind.is_dir() && !kind.is_symlink() && !skip(&entry.file_name().to_string_lossy()) {
+                    queue.push_back((entry.path(), depth + 1));
+                }
+            }
+        }
+        None
+    }
+}
+
+/// The usual places a copy of the game is kept: the user's Documents, Desktop, Downloads and Games folders, and the
+/// root, Games, XboxGames and Program Files folders of every drive.
+#[cfg(windows)]
+fn search_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(home) = env::var_os("USERPROFILE").map(PathBuf::from) {
+        for sub in ["Documents", "Desktop", "Downloads", "Games", "OneDrive/Documents", "OneDrive/Desktop"] {
+            roots.push(home.join(sub));
+        }
+    }
+    for letter in b'C'..=b'Z' {
+        let drive = PathBuf::from(format!("{}:\\", letter as char));
+        if !drive.is_dir() {
+            continue;
+        }
+        for sub in ["Games", "XboxGames", "Jeux", "Program Files", "Program Files (x86)"] {
+            roots.push(drive.join(sub));
+        }
+        roots.push(drive);
+    }
+    roots
+}
+
+#[cfg(not(windows))]
+fn search_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(home) = env::var_os("HOME").map(PathBuf::from) {
+        for sub in ["Games", "Downloads", "Documents", "Desktop", "XboxGames"] {
+            roots.push(home.join(sub));
+        }
+    }
+    if let Ok(entries) = fs::read_dir("/mnt") {
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                roots.push(entry.path());
+            }
+        }
+    }
+    if let Some(user) = env::var_os("USER").and_then(|u| u.into_string().ok()) {
+        for media_base in ["/run/media", "/media"] {
+            let user_media = PathBuf::from(media_base).join(&user);
+            if let Ok(entries) = fs::read_dir(&user_media) {
+                for entry in entries.flatten() {
+                    if entry.path().is_dir() {
+                        roots.push(entry.path());
+                    }
+                }
+            }
+        }
+    }
+    // Drives mounted anywhere else (`/data`), each once.
+    #[cfg(target_os = "linux")]
+    for drive in crate::linux::other_drives() {
+        if !roots.contains(&drive) {
+            roots.push(drive);
+        }
+    }
+    roots
+}
+
 #[cfg(test)]
 mod tests {
+    /// A player who comes from an older launcher is shown the news, and is counted unless they say no; a first start has
+    /// nothing new to be told.
+    #[test]
+    fn an_older_config_has_not_seen_the_news_and_a_first_one_has() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("launcher-config.json"), r#"{"launch": {"console": "series-x"}, "shortcutsAsked": true}"#).unwrap();
+        let older = Config::load(dir.path()).unwrap();
+        assert_eq!(older.news_seen, "");
+        assert!(older.count_plays && older.messages_seen.is_empty() && older.own_settings.is_none());
+        assert!(!older.count_said, "told once that they are counted");
+        let files: Vec<crate::diagnostics::ManifestFile> = Vec::new();
+        let search = GameSearch { files: &files, env_dir: None, skip_check: false, nearby: Vec::new(), roots: Vec::new(), until: None };
+        let first = Config::initial_with(dir.path(), &search, None);
+        assert_eq!(first.news_seen, crate::updater::CURRENT_VERSION);
+        assert!(first.count_plays && !first.count_said);
+        // Kept as they are.
+        let mut changed = older;
+        changed.count_plays = false;
+        changed.count_said = true;
+        changed.news_seen = "2.2.0".into();
+        changed.messages_seen = vec!["a".into(), "b".into()];
+        changed.own_settings = Some(settings::Values::from([("upscaler".to_owned(), "fsr".to_owned())]));
+        changed.save(dir.path()).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap(), changed);
+    }
+
+
+    #[test]
+    fn cache_folder_is_the_packages_one_the_bat_files_use() {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("pkg").join("bin");
+        let base = root.path().join("base");
+        std::fs::create_dir_all(&bin).unwrap();
+        // No package data yet: the launcher's own.
+        assert_eq!(super::default_cache_dir(Some(&bin), &base), base.join("cache"));
+        std::fs::create_dir_all(root.path().join("pkg").join("data").join("7952987A")).unwrap();
+        assert_eq!(super::default_cache_dir(Some(&bin), &base), root.path().join("pkg").join("cache"));
+        assert_eq!(super::default_cache_dir(None, &base), base.join("cache"));
+    }
+
+    #[test]
+    fn data_folder_is_the_packages_never_the_game_dumps_own() {
+        let root = tempfile::tempdir().unwrap();
+        let bin = root.path().join("pkg").join("bin");
+        let game = root.path().join("game");
+        let base = root.path().join("base");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(game.join("data").join("ttdb")).unwrap();
+        // The game dump's data (ttdb) is not taken; nothing else: the launcher's own.
+        assert_eq!(super::default_data_dir(Some(&bin), &game, &base), base.join("data"));
+        // The package's data with the game's id wins.
+        std::fs::create_dir_all(root.path().join("pkg").join("data").join("7952987A")).unwrap();
+        assert_eq!(super::default_data_dir(Some(&bin), &game, &base), root.path().join("pkg").join("data"));
+        // Without a package, a game data folder that already holds the id is taken.
+        std::fs::create_dir_all(game.join("data").join("7952987A")).unwrap();
+        assert_eq!(super::default_data_dir(None, &game, &base), game.join("data"));
+    }
+
     use super::*;
 
+    /// The launcher's own texture sharpness (until 2.2.0) goes to the game's setting of that name, once and never over
+    /// a choice made there; any other value of it is dropped, and the rest of the config is read as it is.
     #[test]
-    fn legacy_rain_fix_migrates_once_before_profile_detection() {
-        for json in [r#"{"launch":{"rainFix":false}}"#, r#"{"launch":{}}"#] {
+    fn the_launchers_own_texture_sharpness_goes_to_the_games_setting_once() {
+        for (old, before, after) in [
+            ("auto", None, Some("full")),
+            ("auto-soft", None, Some("soft")),
+            ("auto", Some("texture_sharpness = off\r\n"), Some("off")),
+            ("auto", Some("texture_sharpness = default\r\n"), Some("full")),
+            ("auto", Some("upscaler = fsr\r\n"), Some("full")),
+            ("default", None, None),
+            ("-1.5", None, None),
+        ] {
             let dir = tempfile::tempdir().unwrap();
-            let base = dir.path();
-            fs::write(base.join("launcher-config.json"), json).unwrap();
-
-            let mut config = Config::load(base).unwrap();
-            assert!(config.launch.rain_fix);
-            assert!(config.rain_fix_default_v090);
-            assert_eq!(config.active_profile, "Default");
-            let saved = Config::read_saved(base).unwrap().unwrap();
-            assert!(saved.launch.rain_fix && saved.rain_fix_default_v090);
-
-            config.launch.rain_fix = false;
-            config.save(base).unwrap();
-            assert!(!Config::load(base).unwrap().launch.rain_fix);
-        }
-    }
-
-    #[test]
-    fn marked_config_preserves_rain_fix_choice() {
-        let fresh = Config::default();
-        assert!(fresh.launch.rain_fix && fresh.rain_fix_default_v090);
-        let dir = tempfile::tempdir().unwrap();
-        for enabled in [false, true] {
-            let json = serde_json::json!({
-                "rainFixDefaultV090": true,
-                "launch": { "rainFix": enabled }
+            let data = dir.path().join("data");
+            let file = dir.path().join("launcher-config.json");
+            let ini = settings::path(&data);
+            fs::create_dir_all(ini.parent().unwrap()).unwrap();
+            if let Some(text) = before {
+                fs::write(&ini, text).unwrap();
+            }
+            let saved = serde_json::json!({
+                "paths": { "dataDir": &data },
+                "launch": { "console": "series-x", "textureSharpness": old },
             });
-            fs::write(dir.path().join("launcher-config.json"), json.to_string()).unwrap();
-            let loaded = Config::load(dir.path()).unwrap();
-            assert!(loaded.rain_fix_default_v090);
-            assert_eq!(loaded.launch.rain_fix, enabled);
-        }
-    }
+            fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+            let sharpness = || settings::load(&data).unwrap().get(TEXTURE_SHARPNESS).cloned();
 
-    #[test]
-    fn auto_runtimes_defaults_on_and_round_trips_without_forking_default() {
-        let mut config: Config = serde_json::from_str(r#"{"launch":{"autoMinimize":false}}"#).unwrap();
-        assert!(config.launch.auto_runtimes);
-        config.launch.auto_runtimes = false;
-        let saved = serde_json::to_value(&config).unwrap();
-        assert_eq!(saved["launch"]["autoRuntimes"], false);
-        let mut restored: Config = serde_json::from_value(saved).unwrap();
-        assert!(!restored.launch.auto_runtimes);
-        assert!(!restored.migrate_profiles());
-    }
-
-    #[test]
-    fn game_display_round_trips_and_bad_values_fall_back_to_last_used() {
-        const ID: &str = r"\\?\DISPLAY#DEL41A8#uid1";
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("launcher-config.json");
-        let load = |launch: serde_json::Value| {
-            fs::write(&file, serde_json::json!({ "launch": launch }).to_string()).unwrap();
-            Config::load(dir.path()).unwrap()
-        };
-        for value in [ID, "primary", "last"] {
-            let config = load(serde_json::json!({"gameDisplay": value, "gameDisplayName": "DELL U2720Q"}));
-            assert_eq!(config.launch.game_display, value);
-            assert_eq!(config.launch.game_display_name, "DELL U2720Q");
-            assert_eq!(serde_json::to_value(&config).unwrap()["launch"]["gameDisplay"], value);
-        }
-        // Other choices in the file survive each of these.
-        for bad in [serde_json::Value::Null, 2.into(), "".into(), "DISPLAY2".into(), serde_json::json!({"id": ID})] {
-            let config = load(serde_json::json!({"vsync": true, "gameDisplay": bad, "gameDisplayName": bad}));
-            assert_eq!(config.launch.game_display, "last", "{bad}");
-            assert!(config.launch.vsync);
-            // Straight from the window, before any repair.
-            let launch = serde_json::from_value(serde_json::json!({"gameDisplay": bad})).unwrap();
-            Config { launch, ..Config::default() }.validate().unwrap();
-        }
-        let long = load(serde_json::json!({"gameDisplay": ID, "gameDisplayName": "x".repeat(4096)}));
-        assert_eq!((long.launch.game_display.as_str(), long.launch.game_display_name.as_str()), (ID, ""));
-        assert_eq!(load(serde_json::json!({})).launch.game_display, "last");
-    }
-
-    #[test]
-    fn custom_variables_are_read_in_order_and_mistakes_refused() {
-        let vars = |text: &str| custom_env(text).map_err(|e| e.to_string());
-        let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
-        assert_eq!(vars(" ; "), Ok(vec![]));
-        assert_eq!(
-            vars("larp_kills_go_on = all; LARP_SDL_PATH=C:\\a b=c;"),
-            Ok(vec![pair("LARP_KILLS_GO_ON", "all"), pair("LARP_SDL_PATH", "C:\\a b=c")])
-        );
-        for bad in ["LARP_X", "LARP_X=", "LARP_=1", "PATH=C:\\", "LARP X=1", "LARP_X=1\nLARP_Y=2", "LARP_\u{e9}=1"] {
-            assert!(vars(bad).unwrap_err().starts_with("Write each variable"), "{bad:?}");
-        }
-        assert_eq!(vars("LARP_VSYNC=1").unwrap_err(), "LARP_VSYNC is set by the launcher. Use its own setting instead.");
-        assert_eq!(vars("LARP_A=1;larp_a=2").unwrap_err(), "LARP_A is listed twice.");
-
-        // A bad value is refused from the window and dropped from the file.
-        let mut config = Config::default();
-        config.launch.custom_env = "LARP_X".into();
-        assert!(config.validate().is_err());
-        let dir = tempfile::tempdir().unwrap();
-        for (saved, kept) in [("LARP_X", ""), ("LARP_X=1", "LARP_X=1")] {
-            let text = serde_json::json!({"launch": {"vsync": true, "customEnv": saved}}).to_string();
-            fs::write(dir.path().join("launcher-config.json"), text).unwrap();
             let config = Config::load(dir.path()).unwrap();
-            assert_eq!((config.launch.custom_env.as_str(), config.launch.vsync), (kept, true));
+            assert_eq!(config.launch.console, "series-x");
+            assert_eq!(sharpness().as_deref(), after, "{old} over {before:?}");
+            if before == Some("upscaler = fsr\r\n") {
+                assert_eq!(settings::load(&data).unwrap()["upscaler"], "fsr");
+            }
+
+            // Back at its default in the game: the launcher's old choice does not come again.
+            if after.is_some() {
+                let default = settings::Values::from([(TEXTURE_SHARPNESS.into(), DEFAULT.into())]);
+                settings::save(&data, &default).unwrap();
+                Config::load(dir.path()).unwrap();
+                assert_eq!(sharpness(), None, "{old}");
+            }
+            config.save(dir.path()).unwrap();
+            assert!(!fs::read_to_string(&file).unwrap().contains("textureSharpness"));
         }
     }
 
+    /// "Skip intro movies" turned on in the launcher until 2.2.0 goes to the game's option once, never over a choice made
+    /// in F1; the file's other lines stay. Turned off afterwards, it does not come back.
     #[test]
-    fn runner_check_uses_both_selected_and_resolved_names() {
-        let alias = Path::new("custom-runner.exe");
-        let game = Path::new(GAME_EXE);
-        let launcher = Path::new("LimberDev-Launcher.exe");
-        assert!(check_runner_names(alias, Some(game)).is_err());
-        assert!(check_runner_names(game, Some(alias)).is_err());
-        assert!(check_runner_names(alias, Some(launcher)).is_err());
-        assert!(check_runner_names(launcher, None).is_err());
-        assert!(check_runner_names(alias, Some(Path::new("LimberDev.exe"))).is_ok());
-    }
-
-    #[test]
-    fn playstation_input_migrates_the_checkbox_and_round_trips_one_choice() {
-        use PlayStationInput::{Auto, Native, Sdl};
-        for (json, expected) in [
-            (r#"{}"#, Auto),
-            (r#"{"launch":{}}"#, Auto),
-            (r#"{"launch":{"dsPreferNative":false}}"#, Auto),
-            (r#"{"launch":{"dsPreferNative":true}}"#, Native),
-            (r#"{"launch":{"dsPreferNative":true,"dsInput":"sdl"}}"#, Sdl),
-            (r#"{"launch":{"dsInput":"auto","dsPreferNative":true}}"#, Auto),
+    fn the_launchers_own_skip_intro_goes_to_the_games_option_once() {
+        for (old, before, after) in [
+            (true, None, Some("1")),
+            (true, Some("see = 30\n"), Some("1")),
+            (true, Some("skip_intro = 0\n"), Some("0")),
+            (false, None, None),
+            (false, Some("skip_intro = 1\n"), Some("1")),
         ] {
-            let config: Config = serde_json::from_str(json).unwrap();
-            assert_eq!(config.launch.ds_input, expected);
-        }
-        let mut config = Config::default();
-        config.launch.ds_triggers = false;
-        config.launch.ds_haptics = false;
-        config.launch.ds_trigger_strength = "weak".into();
-        config.launch.ds_lightbar = "amber".into();
-        for (mode, value) in [(Native, "native"), (Sdl, "sdl"), (Auto, "auto")] {
-            config.launch.ds_input = mode;
-            config.validate().unwrap();
-            let saved = serde_json::to_value(&config).unwrap();
-            assert_eq!(saved["launch"]["dsInput"], value);
-            assert!(saved["launch"].get("dsPreferNative").is_none());
-            assert_eq!(serde_json::from_value::<Config>(saved).unwrap(), config);
+            let dir = tempfile::tempdir().unwrap();
+            let data = dir.path().join("data");
+            let menu = settings::menu_path(&data);
+            fs::create_dir_all(menu.parent().unwrap()).unwrap();
+            if let Some(text) = before {
+                fs::write(&menu, text).unwrap();
+            }
+            let launch = serde_json::json!({ "console": "series-x", "skipIntro": old });
+            let saved = serde_json::json!({ "paths": { "dataDir": &data }, "launch": launch });
+            let file = dir.path().join("launcher-config.json");
+            fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+            let choice = || settings::load_menu(&data).get(settings::SKIP_INTRO).cloned();
+
+            let config = Config::load(dir.path()).unwrap();
+            assert_eq!(config.launch.console, "series-x");
+            assert_eq!(choice().as_deref(), after, "{old} over {before:?}");
+            if before == Some("see = 30\n") {
+                assert_eq!(fs::read_to_string(&menu).unwrap(), "see = 30\nskip_intro = 1\n");
+            }
+            config.save(dir.path()).unwrap();
+            assert!(!fs::read_to_string(&file).unwrap().contains("skipIntro"));
+            settings::save_menu(&data, &settings::Values::from([(settings::SKIP_INTRO.into(), DEFAULT.into())])).unwrap();
+            Config::load(dir.path()).unwrap();
+            assert_eq!(choice(), None, "{old}");
         }
     }
 
+    /// The launcher's own HDR (until 2.2.0), turned on, goes to the game's setting of that name once, never over a choice
+    /// made in F1; "off" and the "Game default" of before 2.1.0 passed nothing and leave F1's choice as it is.
     #[test]
-    fn old_configs_keep_full_preparation_and_modes_round_trip() {
-        let mut config: Config = serde_json::from_str(r#"{"launch": {"lazyPipelines": true}}"#).unwrap();
-        assert_eq!(config.launch.prepare_mode, "full");
-        for mode in ["fast", "balanced", "full"] {
-            config.launch.prepare_mode = mode.into();
-            config.validate().unwrap();
-            let saved = serde_json::to_value(&config).unwrap();
-            assert_eq!(saved["launch"]["prepareMode"], mode);
-            let restored = serde_json::from_value::<Config>(saved).unwrap();
-            assert_eq!(restored.launch.prepare_mode, mode);
-            assert!(restored.launch.lazy_pipelines);
+    fn the_launchers_own_hdr_goes_to_the_games_setting_once() {
+        for (old, before, after) in [
+            ("on", None, Some("on")),
+            ("on", Some("hdr = off\r\n"), Some("off")),
+            ("on", Some("hdr = default\r\n"), Some("on")),
+            ("off", None, None),
+            ("off", Some("hdr = on\r\n"), Some("on")),
+            ("default", None, None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let data = dir.path().join("data");
+            let file = dir.path().join("launcher-config.json");
+            let ini = settings::path(&data);
+            fs::create_dir_all(ini.parent().unwrap()).unwrap();
+            if let Some(text) = before {
+                fs::write(&ini, text).unwrap();
+            }
+            let launch = serde_json::json!({ "console": "series-x", "hdr": old });
+            let saved = serde_json::json!({ "paths": { "dataDir": &data }, "launch": launch });
+            fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+            let hdr = || settings::load(&data).unwrap().get(HDR).cloned();
+
+            let config = Config::load(dir.path()).unwrap();
+            assert_eq!(config.launch.console, "series-x");
+            assert_eq!(hdr().as_deref(), after, "{old} over {before:?}");
+            // Said, at every start until the notice is closed, only where it was on and no longer is.
+            let left_off = old == "on" && after == Some("off");
+            assert_eq!(config.hdr_left_off, left_off, "{old} over {before:?}");
+            assert_eq!(Config::load(dir.path()).unwrap().hdr_left_off, left_off);
+            let config = Config { hdr_left_off: false, ..config };
+            config.save(dir.path()).unwrap();
+            assert!(!fs::read_to_string(&file).unwrap().contains("hdr"));
+            // Turned off afterwards, it does not come back.
+            settings::save(&data, &settings::Values::from([(HDR.into(), DEFAULT.into())])).unwrap();
+            Config::load(dir.path()).unwrap();
+            assert_eq!(hdr(), None, "{old}");
         }
-        config.launch.prepare_mode = "unsupported".into();
-        assert!(config.validate().is_err());
     }
 
+    /// Without a data folder there is nowhere to put it: the config loads all the same.
     #[test]
-    fn seeds_default_for_new_users_and_preserves_legacy_settings_in_profile_one() {
+    fn an_old_texture_sharpness_without_a_data_folder_is_left_out() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(Config::load(dir.path()).unwrap().active_profile, "Default");
-        let data = dir.path().join("data");
-        let path = settings::path(&data);
-        settings::atomic_write(&path, b"[picture]\nupscaler = dlss\n").unwrap();
-        let legacy = serde_json::json!({ "paths": { "dataDir": data }, "launch": { "vsync": true } });
-        fs::write(dir.path().join("launcher-config.json"), legacy.to_string()).unwrap();
-
-        let loaded = Config::load(dir.path()).unwrap();
-        assert_eq!(loaded.active_profile, "Profile 1");
-        assert!(loaded.launch.vsync);
-        assert!(!loaded.profiles.contains_key("Default"));
-        assert_eq!(settings::load(&data).unwrap()["upscaler"], "dlss");
-        assert_eq!(Config::load(dir.path()).unwrap(), loaded);
+        fs::write(dir.path().join("launcher-config.json"), r#"{"launch": {"textureSharpness": "auto"}, "language": "fr"}"#).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap().language, "fr");
     }
 
+    /// The options that did nothing in the game (2.1.0) are gone: a config that has them loads, with its other values,
+    /// and is saved back without them; a count of recording threads the game does not take comes to the nearest.
     #[test]
-    fn migrates_launch_or_ini_customizations_independently_and_skips_local_paths() {
-        let root = tempfile::tempdir().unwrap();
-        let base = root.path();
-        let file = base.join("launcher-config.json");
-        let data = base.join("data");
-        for (launch, ini, expected) in [
-            (serde_json::json!({"mfgUnlocker":"local.dll"}), "", "Default"),
-            (serde_json::json!({"mipBias":-0.5}), "", "Profile 1"),
-            (serde_json::json!({}), "frame_warp = on\n", "Profile 1"),
-        ] {
-            settings::atomic_write(&settings::path(&data), ini.as_bytes()).unwrap();
-            fs::write(&file, serde_json::json!({"paths":{"dataDir":data},"launch":launch}).to_string()).unwrap();
-            let loaded = Config::load(base).unwrap();
-            assert_eq!(loaded.active_profile, expected);
-            assert_eq!(Config::load(base).unwrap(), loaded);
+    fn an_older_config_with_the_dead_options_loads_and_drops_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("launcher-config.json");
+        let dead = r#""ultimateEdition": true, "viceCityPack": true, "dlssInt8": "m-int8", "rt": "off", "mipBias": -0.5, "ultrawide": true"#;
+        for (saved, workers) in [(12, 8), (3, 5), (6, 6)] {
+            let launch = format!(r#"{{"launch": {{"console": "series-x", "subrenderWorkers": {saved}, {dead}}}}}"#);
+            fs::write(&path, launch).unwrap();
+            let config = Config::load(dir.path()).unwrap();
+            assert_eq!(config.launch.console, "series-x");
+            assert_eq!(config.launch.subrender_workers, workers, "{saved}");
+            config.save(dir.path()).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            for key in ["ultimateEdition", "viceCityPack", "dlssInt8", "\"rt\"", "mipBias", "ultrawide"] {
+                assert!(!text.contains(key), "{key} in {text}");
+            }
         }
     }
 
+    /// DLSS 5 (Neural Rendering) is the game's `neural_rendering` in settings.ini now (shared with its F1 menu): the
+    /// switch an older launcher kept in launcher-config.json (`dlssNr`) is read without error, ignored, and not saved.
     #[test]
-    fn dlss_int8_defaults_to_off_and_validates_modes() {
+    fn an_older_config_with_the_dlss_nr_switch_loads_and_drops_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("launcher-config.json");
+        fs::write(&path, r#"{"launch": {"console": "series-x", "dlssNr": true}, "language": "fr"}"#).unwrap();
+        let config = Config::load(temp.path()).unwrap();
+        assert_eq!(config.launch.console, "series-x");
+        assert_eq!(config.language, "fr");
+        config.save(temp.path()).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("dlssNr"), "{saved}");
+        let json = serde_json::to_value(LaunchOptions::default()).unwrap();
+        assert!(json.get("dlssNr").is_none());
+    }
+
+    #[test]
+    fn display_mode_reads_as_the_games_default_when_missing_and_validates_its_choices() {
+        // A config saved before the row existed.
         let mut config: Config =
-            serde_json::from_str(r#"{"launch": {"dlssPreset": "K"}}"#).unwrap();
-        assert_eq!(config.launch.dlss_int8, "off");
-        for mode in [
-            "off",
-            "auto-precision",
-            "auto-performance",
-            "m-int8",
-            "m-perf",
-            "l-int8",
-            "l-perf",
-        ] {
-            config.launch.dlss_int8 = mode.into();
+            serde_json::from_str(r#"{"launch": {"console": "series-x"}}"#).unwrap();
+        assert_eq!(config.launch.display_mode, "default");
+        let json = serde_json::to_value(&config.launch).unwrap();
+        assert_eq!(json["displayMode"], "default");
+        for mode in ["default", "borderless", "windowed"] {
+            config.launch.display_mode = mode.into();
             config.validate().unwrap();
         }
-        config.launch.dlss_int8 = "unsupported".into();
+        config.launch.display_mode = "fullscreen".into();
+        assert_eq!(config.validate().unwrap_err().to_string(), "Choose a display mode");
+    }
+
+    /// The first start takes the console profile from the card's memory (Series X from 11 GB, Series S below it or
+    /// when the memory is unknown); a saved config keeps the player's choice whatever the card.
+    #[test]
+    fn the_first_config_takes_its_console_from_the_video_memory_and_a_saved_one_keeps_its_own() {
+        let gib = |gb: u64| Some((gb << 30) as usize);
+        let files: Vec<crate::diagnostics::ManifestFile> = Vec::new();
+        let search = GameSearch { files: &files, env_dir: None, skip_check: false, nearby: Vec::new(), roots: Vec::new(), until: None };
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Config::initial_with(dir.path(), &search, gib(8)).launch.console, "series-s");
+        assert_eq!(Config::initial_with(dir.path(), &search, gib(16)).launch.console, "series-x");
+        assert_eq!(Config::initial_with(dir.path(), &search, None).launch.console, "series-s");
+        // No config saved yet: load builds the first one from the memory it is given.
+        assert_eq!(Config::load_with(dir.path(), &search, || gib(16)).unwrap().launch.console, "series-x");
+        // A saved Series S config on a 32 GB card: unchanged, and the card is not even read.
+        let config = Config::initial_with(dir.path(), &search, gib(8));
+        config.save(dir.path()).unwrap();
+        let before = fs::read(dir.path().join("launcher-config.json")).unwrap();
+        let loaded = Config::load_with(dir.path(), &search, || panic!("a saved config does not read the card")).unwrap();
+        assert_eq!(loaded.launch.console, "series-s");
+        assert_eq!(fs::read(dir.path().join("launcher-config.json")).unwrap(), before);
+        let loaded = Config::load_with(dir.path(), &search, || gib(32)).unwrap();
+        assert_eq!(loaded.launch.console, "series-s");
+    }
+
+    #[test]
+    fn a_path_never_chosen_is_named_with_where_to_choose_it() {
+        let said = |key: &str, path: &str| validate_path(key, Path::new(path)).unwrap_err().to_string();
+        assert_eq!(
+            said("gameDir", ""),
+            "Your GTA VI folder is not set. Choose it in Settings → Game & Paths: the folder that contains game_scarlett_master.exe."
+        );
+        for (key, name) in [("limberdevExe", "limberdev.exe"), ("dataDir", "data folder"), ("cacheDir", "shader cache folder")] {
+            let text = said(key, "");
+            assert!(text.contains(name), "{text}");
+            assert!(text.contains("is not set. Choose it in Settings → Game & Paths"), "{text}");
+        }
+        // A relative one keeps its own words, and an optional one may stay empty.
+        for key in ["gameDir", "limberdevExe", "dataDir", "cacheDir"] {
+            assert_eq!(said(key, "game"), "Write the whole path, with its drive.", "{key}");
+        }
+        validate_path("shaderReplace", Path::new("")).unwrap();
+        validate_path("mfgUnlocker", Path::new("")).unwrap();
+    }
+
+    #[test]
+    fn language_is_kept_validated_and_an_unknown_one_follows_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::initial(dir.path());
+        assert_eq!(config.language, "");
+        for code in LANGUAGES {
+            config.language = (*code).into();
+            config.save(dir.path()).unwrap();
+            assert_eq!(Config::load(dir.path()).unwrap().language, *code);
+        }
+        config.language = "xx".into();
         assert_eq!(
             config.validate().unwrap_err().to_string(),
-            "Choose a supported DLSS INT8 mode"
+            "Unknown language"
         );
-    }
-
-    #[test]
-    fn launcher_language_follows_windows_unless_explicitly_chosen() {
-        let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("launcher-config.json");
-        for (json, expected) in [
-            ("{}", "auto"),
-            (r#"{"language":"en"}"#, "en"),
-            (r#"{"language":"ar"}"#, "ar"),
-            (r#"{"language":"ja"}"#, "ja"),
-            (r#"{"language":"vi"}"#, "vi"),
-            (r#"{"language":"unknown"}"#, "auto"),
-        ] {
-            fs::write(&path, json).unwrap();
-            let config = Config::load(dir.path()).unwrap();
-            assert_eq!(config.language, expected);
-            assert_eq!(config.launch.game_language, "auto");
-            config.validate().unwrap();
-        }
-    }
-
-    #[test]
-    fn overlay_migrates_once_and_respects_active_and_inactive_ini_choices() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut config = Config::default();
-        config.paths.data_dir = dir.path().join("data");
-        config.launch.legacy_perf_overlay = Some(true);
-        let mut old = SettingsProfile::default();
-        old.launch.legacy_perf_overlay = Some(true);
-        config.profiles.insert("Old".into(), old.clone());
-        old.settings.insert("perf_overlay".into(), "simple".into());
-        config.profiles.insert("New".into(), old);
-        assert!(config.migrate_overlay());
-        assert_eq!(settings::load(&config.paths.data_dir).unwrap()["perf_overlay"], "full");
-        assert_eq!(config.launch.legacy_perf_overlay, None);
-        assert_eq!(config.profiles["Old"].launch.legacy_perf_overlay, Some(true));
-        assert!(!config.profiles["Old"].settings.contains_key("perf_overlay"));
-        assert_eq!(config.profiles["New"].settings["perf_overlay"], "simple");
-        assert_eq!(config.profiles["New"].launch.legacy_perf_overlay, None);
-        assert!(!config.migrate_overlay());
-        config.launch.legacy_perf_overlay = Some(true);
-        let path = settings::path(&config.paths.data_dir);
-        fs::write(&path, "perf_overlay = off ; manual\n").unwrap();
-        assert!(config.migrate_overlay());
-        assert_eq!(fs::read_to_string(path).unwrap(), "perf_overlay = off ; manual\n");
-    }
-
-    #[test]
-    fn loads_a_config_saved_with_a_utf8_bom() {
-        // Windows PowerShell and older Notepad write UTF-8 with a byte order mark.
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("custom data");
-        let json = serde_json::json!({
-            "paths": { "dataDir": data },
-            "language": "de",
-            "launch": { "console": "series-x" }
-        });
-        for prefix in ["\u{feff}", "\u{feff}\u{feff}"] {
-            fs::write(dir.path().join("launcher-config.json"), format!("{prefix}{json}")).unwrap();
-            let loaded = Config::load(dir.path()).unwrap();
-            assert_eq!(loaded.paths.data_dir, data);
-            assert_eq!(loaded.language, "de");
-            assert_eq!(loaded.launch.console, "series-x");
-        }
-    }
-
-    #[test]
-    fn migrates_legacy_rt_off_to_hardware() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(
-            dir.path().join("launcher-config.json"),
-            r#"{"launch": {"rt": "off"}}"#,
-        )
-        .unwrap();
-        let loaded = Config::load(dir.path()).unwrap();
-        assert_eq!(loaded.launch.rt, "hardware");
-    }
-
-    #[test]
-    fn release_migration_never_persists_an_unverified_replacement() {
-        let dir = tempfile::tempdir().unwrap();
-        let bundled = dir.path().join("LimberDev.exe");
-        let current = "926b76cb0a93-20261215054955";
-        for name in ["missing.exe", "larp.exe", "LimberDev.exe"] {
-            let original = dir.path().join(name);
-            let mut paths = Paths { larp_exe: original.clone(), ..Paths::default() };
-            for bytes in ["unstamped", "MZ\0LimberDev-BUILD-ID:88d765f72692-20261211220843;"] {
-                fs::write(&bundled, bytes).unwrap();
-                assert!(!migrate_core_for_build(&mut paths, Some(dir.path()), current));
-                assert_eq!(paths.larp_exe, original);
-            }
-            fs::write(&bundled, format!("MZ\0LimberDev-BUILD-ID:{current};")).unwrap();
-            assert!(migrate_core_for_build(&mut paths, Some(dir.path()), current));
-            assert_eq!(paths.larp_exe, bundled);
-        }
-    }
-
-    #[test]
-    fn invalid_saved_values_are_repaired_before_they_block_saves() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("launcher-config.json");
-        fs::write(
-            &path,
-            r##"{"language":"obsolete","launch":{"console":"series-z","resolution":"9999x9999","prepareMode":"weird","dlssPreset":"Q","dlssInt8":"m-int4","mipBias":1e39,"streamBudget":511,"cardBudget":18446744073709551615,"dstorageCacheGb":18446744073709551615},"theme":{"preset":"neon","colors":{"accent":"#xyzxyz","bg":"#123abc","obsolete":"#abcdef"}}}"##,
-        )
-        .unwrap();
-        let loaded = Config::load(dir.path()).unwrap();
-        loaded.validate().unwrap();
-        assert_eq!(loaded.language, "auto");
-        assert_eq!(loaded.launch.console, "series-s");
-        assert_eq!(loaded.launch.resolution, DEFAULT);
-        assert_eq!(loaded.launch.prepare_mode, "full");
-        assert_eq!(loaded.launch.dlss_preset, DEFAULT);
-        assert_eq!(loaded.launch.stream_budget, None);
-        assert_eq!(loaded.launch.dlss_int8, "off");
-        assert_eq!(loaded.launch.mip_bias, None);
-        assert_eq!(loaded.launch.card_budget, None);
-        assert_eq!(loaded.launch.dstorage_cache_gb, None);
-        assert_eq!(loaded.theme.preset, "ember");
-        assert_eq!(loaded.theme.colors.len(), 1);
-        assert_eq!(loaded.theme.colors["bg"], "#123abc");
-        assert!(loaded.launch.rain_fix);
-        assert!(loaded.rain_fix_default_v090);
-        // The repair is persisted, so the next launch starts from valid values.
-        let text = fs::read_to_string(&path).unwrap();
-        for stale in [
-            "xyzxyz",
-            "obsolete",
-            "9999x9999",
-            "series-z",
-            "weird",
-            "m-int4",
-            "18446744073709551615",
-        ] {
-            assert!(!text.contains(stale), "{stale} left in {text}");
-        }
-        assert_eq!(Config::load(dir.path()).unwrap(), loaded);
-    }
-
-    #[test]
-    fn repairs_legacy_default_before_profile_migration_and_repairs_inactive_profiles() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("launcher-config.json");
-        fs::write(
-            &path,
-            r##"{"launch":{"resolution":"9999x9999"},"profiles":{"Old":{"launch":{"resolution":"8888x8888","dlssPreset":"Q","streamBudget":18446744073709551615,"cardBudget":511,"dstorageCacheGb":18446744073709551615,"dsTriggerStrength":"max","dsLightbar":"strobe","keptMipsMb":0},"settings":{}}}}"##,
-        )
-        .unwrap();
-        let loaded = Config::load(dir.path()).unwrap();
-        loaded.validate().unwrap();
-        // Repairing the invalid resolution before migrate_profiles keeps an
-        // otherwise default legacy config on "Default" instead of "Profile 1".
-        assert_eq!(loaded.active_profile, "Default");
-        assert_eq!(loaded.launch.resolution, DEFAULT);
-        let old = &loaded.profiles["Old"];
-        assert_eq!(old.launch.resolution, DEFAULT);
-        assert_eq!(old.launch.dlss_preset, DEFAULT);
-        assert_eq!(old.launch.stream_budget, None);
-        assert_eq!(old.launch.card_budget, None);
-        assert_eq!(old.launch.dstorage_cache_gb, None);
-        assert_eq!(old.launch.ds_trigger_strength, "strong");
-        assert_eq!(old.launch.ds_lightbar, "dynamic");
-        assert_eq!(old.launch.kept_mips_mb, None);
-        // Switching to the repaired inactive profile must succeed without invalid-profile.
-        let (switched, _) = crate::profiles::edit(
-            dir.path(),
-            loaded,
-            crate::profiles::Action::Select("Old".into()),
-        )
-        .unwrap();
-        assert_eq!(switched.active_profile, "Old");
-        assert_eq!(switched.launch.kept_mips_mb, None);
-    }
-
-    #[test]
-    fn migrates_the_core_from_its_earlier_names() {
-        for old in ["larp.exe", "LimberDev.exe", "LimberDev.EXE"] {
-            let dir = tempfile::tempdir().unwrap();
-            let legacy = dir.path().join(old);
-            let current = dir.path().join("LimberDev.exe");
-            fs::write(&legacy, b"old").unwrap();
-            fs::write(&current, format!("MZ\0LimberDev-BUILD-ID:{};", env!("LimberDev_BUILD_ID"))).unwrap();
-            let mut paths = Paths { larp_exe: legacy, ..Paths::default() };
-            assert!(migrate_core_exe(&mut paths, None));
-            assert_eq!(paths.larp_exe, current);
-        }
+        let text = fs::read_to_string(&path)
+            .unwrap()
+            .replace("\"language\": \"ru\"", "\"language\": \"xx\"");
+        fs::write(&path, text).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap().language, "");
     }
 
     #[test]
     fn config_round_trips_paths_launch_and_palette() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = Config::initial(dir.path());
-        config.active_profile = "Profile 1".into();
         config.launch.resolution = "2560x1440".into();
         config.launch.card_budget = Some(6144);
         config.theme.preset = "paper".into();
@@ -1510,152 +1291,376 @@ mod tests {
         );
     }
 
+    /// What PS5 Pro replaced is kept over a restart of the launcher, and a config without it has none.
     #[test]
-    fn save_preserves_an_unparseable_config_before_overwriting_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("launcher-config.json");
-        let backup = dir.path().join("launcher-config.json.bak");
-        // One trailing comma makes every profile and path in here unreadable.
-        let corrupt = br#"{"activeProfile":"Profile 1","profiles":{"Profile 1":{}},}"#;
-        fs::write(&path, corrupt).unwrap();
-        assert!(Config::read_saved(dir.path()).is_err());
-
-        let mut config = Config::default();
-        config.save(dir.path()).unwrap();
-        assert_eq!(fs::read(&backup).unwrap(), corrupt);
-        assert_eq!(Config::read_saved(dir.path()).unwrap(), Some(config.clone()));
-
-        // The repaired file is parseable now: later saves add no backups
-        // and never touch the preserved copy.
-        config.language = "de".into();
-        config.save(dir.path()).unwrap();
-        assert_eq!(fs::read(&backup).unwrap(), corrupt);
-        assert!(!dir.path().join("launcher-config.json.bak.1").exists());
-
-        // Corrupting it again preserves the new bytes beside the old copy.
-        fs::write(&path, b"{").unwrap();
-        config.save(dir.path()).unwrap();
-        assert_eq!(fs::read(&backup).unwrap(), corrupt);
-        assert_eq!(
-            fs::read(dir.path().join("launcher-config.json.bak.1")).unwrap(),
-            b"{"
-        );
-    }
-
-    #[test]
-    fn save_preserves_invalid_utf8_config_bytes_exactly() {
-        let dir = tempfile::tempdir().unwrap();
-        let bytes = [0xff, 0xfe, b'{', 0x80, b'}'];
-        fs::write(dir.path().join("launcher-config.json"), bytes).unwrap();
-        Config::default().save(dir.path()).unwrap();
-        assert_eq!(
-            fs::read(dir.path().join("launcher-config.json.bak")).unwrap(),
-            bytes
-        );
-        assert!(Config::read_saved(dir.path()).unwrap().is_some());
-    }
-
-    #[test]
-    fn save_creates_no_backup_for_a_missing_or_parseable_config() {
-        let dir = tempfile::tempdir().unwrap();
-        let backup = dir.path().join("launcher-config.json.bak");
-        Config::default().save(dir.path()).unwrap();
-        assert!(!backup.exists());
-
-        // Parseable JSON with an invalid value is repaired on load, not
-        // backed up on every save.
-        fs::write(
-            dir.path().join("launcher-config.json"),
-            concat!("\u{feff}\u{feff}", r#"{"launch":{"console":"bogus"}}"#),
-        )
-        .unwrap();
-        Config::default().save(dir.path()).unwrap();
-        assert!(!backup.exists());
-    }
-
-    #[test]
-    fn failed_backup_leaves_unreadable_config_untouched() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("launcher-config.json");
-        fs::write(&path, b"{").unwrap();
-        let error = write_config(&path, b"{}", |_, bytes| {
-            // A regular file cannot serve as the backup directory.
-            backup_unreadable(&path.join("launcher-config.json"), bytes)
-        })
-        .unwrap_err();
-        assert!(error.to_string().contains("Preserving unreadable"));
-        assert_eq!(fs::read(path).unwrap(), b"{");
-    }
-
-    #[test]
-    fn save_refuses_to_overwrite_a_config_changed_after_backup() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("launcher-config.json");
-        fs::write(&path, b"{").unwrap();
-        let edited = br#"{"language":"de"}"#;
-        let error = write_config(&path, b"{}", |path, bytes| {
-            backup_unreadable(path, bytes)?;
-            fs::write(path, edited)?;
-            Ok(())
-        })
-        .unwrap_err();
-        assert!(error.to_string().contains("changed while saving"));
-        assert_eq!(fs::read(path).unwrap(), edited);
-        assert_eq!(fs::read(dir.path().join("launcher-config.json.bak")).unwrap(), b"{");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn existing_subdir_finds_portable_folders_only_when_present() {
-        let install = tempfile::tempdir().unwrap();
-        fs::create_dir(install.path().join("cache")).unwrap();
-        fs::write(install.path().join("data"), b"").unwrap();
-
-        assert_eq!(
-            crate::platform::existing_subdir(install.path(), "cache"),
-            Some(install.path().join("cache"))
-        );
-        assert_eq!(
-            crate::platform::existing_subdir(install.path(), "data"),
-            None,
-            "a file is not a folder"
-        );
-        assert_eq!(crate::platform::existing_subdir(install.path(), "missing"), None);
-        assert_eq!(
-            crate::platform::existing_subdir(Path::new(""), "src"),
-            None,
-            "an unset directory never resolves against the working directory"
-        );
-    }
-
-    #[test]
-    fn memory_budgets_reject_gb_typos_and_migrate_legacy_small_values() {
+    fn what_ps5_pro_replaced_is_kept() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = Config::initial(dir.path());
-        config.launch.card_budget = Some(8);
-        assert!(config.validate().is_err());
-        config.launch.card_budget = Some(511);
-        assert!(config.validate().is_err());
-        config.launch.card_budget = Some(512);
-        assert!(config.validate().is_ok());
+        config.save(dir.path()).unwrap();
+        assert!(!fs::read_to_string(dir.path().join("launcher-config.json")).unwrap().contains("ps5ProReplaced"));
+        let of = |value: &str| settings::Values::from([("upscaler".into(), value.into())]);
+        config.ps5_pro_replaced = Some(Replaced { before: of("fsr"), wrote: of("dlss") });
+        config.save(dir.path()).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap().ps5_pro_replaced, config.ps5_pro_replaced);
+    }
 
-        config.launch.stream_budget = Some(12);
-        assert!(config.validate().is_err());
-        config.launch.stream_budget = Some(511);
-        assert!(config.validate().is_err());
-        config.launch.stream_budget = Some(512);
-        config.launch.kept_mips_mb = Some(1);
-        assert!(config.validate().is_ok());
+    /// A config an older launcher saved, with the bindings file path it kept (`paths.bindings`, gone since the keys
+    /// are set in the game's own menu), loads with its other values; saved back, it has no bindings path.
+    #[test]
+    fn an_older_config_with_a_bindings_path_loads_and_is_saved_back_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path().join("Game");
+        let mut config = Config::initial(dir.path());
+        config.paths.game_dir = game.clone();
+        config.launch.resolution = "2560x1440".into();
+        config.save(dir.path()).unwrap();
+        let path = dir.path().join("launcher-config.json");
+        let mut json: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        json["paths"]["bindings"] = serde_json::Value::String(game.join("bindings.ini").to_string_lossy().into_owned());
+        fs::write(&path, serde_json::to_string_pretty(&json).unwrap()).unwrap();
 
-        // Existing launcher-config.json with a saved small value (e.g. `8`)
-        // resets to None (Default) on load so the user auto-recovers.
-        fs::write(
-            dir.path().join("launcher-config.json"),
-            r#"{"launch": {"cardBudget": 8, "streamBudget": 16}}"#,
-        )
-        .unwrap();
         let loaded = Config::load(dir.path()).unwrap();
-        assert_eq!(loaded.launch.card_budget, None);
-        assert_eq!(loaded.launch.stream_budget, None);
+        assert_eq!(loaded, config);
+        loaded.save(dir.path()).unwrap();
+        let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(saved["paths"].get("bindings").is_none(), "{saved}");
+        assert_eq!(saved["paths"]["gameDir"], game.to_string_lossy().as_ref());
+    }
+
+    /// The shortcuts question: not asked in a new config, nor in one saved before the field existed; an answer is kept.
+    #[test]
+    fn shortcuts_asked_is_false_by_default_and_in_an_older_config_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::initial(dir.path());
+        assert!(!config.shortcuts_asked);
+        assert!(!Config::default().shortcuts_asked);
+        let older: Config = serde_json::from_str(r#"{"launch": {"console": "series-x"}, "language": "fr"}"#).unwrap();
+        assert!(!older.shortcuts_asked);
+        assert_eq!(older.language, "fr");
+        config.shortcuts_asked = true;
+        config.save(dir.path()).unwrap();
+        let text = fs::read_to_string(dir.path().join("launcher-config.json")).unwrap();
+        assert!(text.contains("\"shortcutsAsked\": true"), "{text}");
+        assert!(Config::load(dir.path()).unwrap().shortcuts_asked);
+    }
+
+    /// The saves notice: not shown yet in a new config, nor in one saved before the field existed; once shown it is kept.
+    /// A data folder that is left is kept, once, the last one first, whatever the window sends back; the one in use is
+    /// not among them, and the list has an end.
+    #[test]
+    fn a_data_folder_left_is_kept_among_those_used_before() {
+        let with = |data: &str, used: &[&str]| Config {
+            paths: Paths { data_dir: data.into(), ..Paths::default() },
+            data_dirs_used: used.iter().map(PathBuf::from).collect(),
+            ..Config::default()
+        };
+        let used = |config: &Config| config.data_dirs_used.iter().map(|d| d.display().to_string()).collect::<Vec<_>>();
+        let mut next = with(r"D:\b", &[]);
+        next.keep_folders(&with(r"D:\a", &[]));
+        assert_eq!(used(&next), [r"D:\a"]);
+        // Saved again as it is, by a window that does not send the list back.
+        let mut again = with(r"D:\b", &[]);
+        again.keep_folders(&next);
+        assert_eq!(used(&again), [r"D:\a"]);
+        // Back to the first one, whose name is written another way.
+        let mut back = with(r"d:\A", &[r"D:\a"]);
+        back.keep_folders(&again);
+        assert_eq!(used(&back), [r"D:\b"]);
+        // A first config, without a folder yet.
+        let mut first = with(r"D:\a", &[]);
+        first.keep_folders(&Config::default());
+        assert!(first.data_dirs_used.is_empty());
+        assert!(!serde_json::to_string(&first).unwrap().contains("dataDirsUsed"));
+
+        let mut config = with(r"D:\0", &[]);
+        for n in 1..30 {
+            let saved = std::mem::replace(&mut config, with(&format!(r"D:\{n}"), &[]));
+            config.keep_folders(&saved);
+        }
+        assert_eq!((config.data_dirs_used.len(), used(&config)[0].as_str()), (10, r"D:\28"));
+        let read: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(read, config);
+    }
+
+    /// The first steps are for a first config alone, until their Continue: a player who updates does not see them, whatever
+    /// the older launcher asked or not.
+    #[test]
+    fn the_first_steps_are_shown_once_and_to_a_new_player_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::initial(dir.path());
+        assert!(config.first_steps);
+        for older in [r#"{"launch": {"console": "series-x"}}"#, r#"{"shortcutsAsked": true, "savesOffered": true}"#] {
+            assert!(!serde_json::from_str::<Config>(older).unwrap().first_steps, "{older}");
+        }
+        // Kept while they are not gone through: the install box starts LimberDev again before them.
+        config.save(dir.path()).unwrap();
+        assert!(Config::load(dir.path()).unwrap().first_steps);
+        config.first_steps = false;
+        config.save(dir.path()).unwrap();
+        assert!(!fs::read_to_string(dir.path().join("launcher-config.json")).unwrap().contains("firstSteps"));
+        assert!(!Config::load(dir.path()).unwrap().first_steps);
+    }
+
+    /// A folder that holds no game names what is wrong with it, not the exe it lacks alone.
+    #[test]
+    fn a_folder_that_is_not_there_is_not_one_without_the_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let said = |path: &Path| validate_path("gameDir", path).unwrap_err().to_string();
+        assert_eq!(said(dir.path()), refused("gameDir"));
+        assert_eq!(said(&dir.path().join("unplugged").join("GTA")), refused("gone"));
+        let file = dir.path().join("game.zip");
+        fs::write(&file, b"zip").unwrap();
+        assert_eq!(said(&file), refused("file"));
+        write_game(dir.path(), &game_files(), false);
+        validate_path("gameDir", dir.path()).unwrap();
+    }
+
+    #[test]
+    fn the_whole_game_is_found_near_the_folder_chosen() {
+        let temp = tempfile::tempdir().unwrap();
+        let files = game_files();
+        let games = temp.path().join("games");
+        let whole = games.join("copy").join("GTA VI");
+        write_game(&whole, &files, true);
+        let search = GameSearch { files: &files, env_dir: None, skip_check: false, nearby: Vec::new(), roots: Vec::new(), until: None };
+        let beside = whole.with_file_name("LimberDev");
+        fs::create_dir_all(&beside).unwrap();
+        // A folder too far in, too far out, and the one beside it.
+        for wrong in [whole.join("data"), whole.join("data").join("ttdb").join("graphics"), games.clone(), beside.clone()] {
+            assert_eq!(search.near(&wrong).as_deref(), Some(&*whole), "{}", wrong.display());
+        }
+        // The exe alone is no game either.
+        write_game(&beside, &files, false);
+        assert_eq!(search.near(&beside).as_deref(), Some(&*whole));
+
+        // A folder with the game is the player's choice, even one with a file of another size; one that is not there is
+        // refused for that.
+        assert_eq!(search.near(&whole), None);
+        let other = games.join("other packaging");
+        write_game(&other, &files, true);
+        fs::write(other.join("data/ttdb/graphics/a.ttpf"), b"longer").unwrap();
+        assert_eq!(search.near(&other), None);
+        assert_eq!(search.near(&games.join("copy").join("not there")), None);
+        assert_eq!(search.near(Path::new("games")), None);
+        // Nothing incomplete is offered, and nothing at all where the folder is pinned.
+        let far = temp.path().join("far").join("a").join("b").join("c").join("d");
+        fs::create_dir_all(&far).unwrap();
+        assert_eq!(search.near(&far), None);
+        assert_eq!(GameSearch { env_dir: Some(games.clone()), ..search }.near(&beside), None);
+    }
+
+    /// The install folder: empty in a new config and in one saved before the field existed; a saved one is kept.
+    #[test]
+    fn install_dir_is_empty_by_default_and_in_an_older_config_and_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::initial(dir.path());
+        assert!(config.install_dir.as_os_str().is_empty());
+        let older: Config =
+            serde_json::from_str(r#"{"launch": {"console": "series-x"}, "shortcutsAsked": true}"#).unwrap();
+        assert!(older.install_dir.as_os_str().is_empty());
+        assert!(older.shortcuts_asked);
+        config.install_dir = dir.path().join("LimberDev Launcher");
+        config.save(dir.path()).unwrap();
+        let text = fs::read_to_string(dir.path().join("launcher-config.json")).unwrap();
+        assert!(text.contains("\"installDir\""), "{text}");
+        assert_eq!(Config::load(dir.path()).unwrap().install_dir, dir.path().join("LimberDev Launcher"));
+    }
+
+    /// A short manifest standing for the package's 109 files: the game's exe and two others, with their sizes.
+    fn game_files() -> Vec<crate::diagnostics::ManifestFile> {
+        [(GAME_EXE, 3), ("appdata0.rpf", 5), ("data/ttdb/graphics/a.ttpf", 2)]
+            .into_iter()
+            .map(|(name, size)| crate::diagnostics::ManifestFile { name: name.into(), size, sha256: "0".repeat(64) })
+            .collect()
+    }
+
+    /// Writes the game in `dir`: every file of `files` with its size, or only the exe (a lone copy, as in Downloads).
+    fn write_game(dir: &Path, files: &[crate::diagnostics::ManifestFile], whole: bool) {
+        for file in files.iter().filter(|file| whole || file.name == GAME_EXE) {
+            let path = dir.join(&file.name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, vec![0u8; file.size as usize]).unwrap();
+        }
+    }
+
+    fn search_in<'a>(files: &'a [crate::diagnostics::ManifestFile], nearby: &[&Path], roots: &[&Path]) -> GameSearch<'a> {
+        GameSearch {
+            files,
+            env_dir: None,
+            skip_check: false,
+            nearby: nearby.iter().map(|dir| dir.to_path_buf()).collect(),
+            roots: roots.iter().map(|dir| dir.to_path_buf()).collect(),
+            until: None,
+        }
+    }
+
+    /// LimberDev started from Downloads, which holds a lone copy of the game's exe: the whole game found elsewhere is the
+    /// game's folder, not Downloads (2.0.0 took Downloads, and PC Setup read 1 of 109 files).
+    #[test]
+    fn a_lone_exe_beside_the_launcher_loses_to_the_whole_game_elsewhere() {
+        let root = tempfile::tempdir().unwrap();
+        let files = game_files();
+        let downloads = root.path().join("Downloads");
+        let documents = root.path().join("Documents");
+        let game = documents.join("GTA").join("GTA6");
+        write_game(&downloads, &files, false);
+        write_game(&game, &files, true);
+        let search = search_in(&files, &[&downloads], &[&downloads, &documents]);
+        assert!(!search.is_complete(&downloads));
+        assert!(search.is_complete(&game));
+        assert_eq!(search.find(), Some(game.clone()));
+        let base = root.path().join("base");
+        assert_eq!(Config::initial_with(&base, &search, None).paths.game_dir, game);
+        // Size checked: a file of another size makes the folder incomplete.
+        fs::write(game.join("appdata0.rpf"), b"1234").unwrap();
+        assert!(!search.is_complete(&game));
+    }
+
+    /// No folder holds the whole game: the first one with the game's exe is kept, so PC Setup says what it lacks.
+    #[test]
+    fn without_a_whole_game_the_first_folder_with_the_exe_is_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let files = game_files();
+        let downloads = root.path().join("Downloads");
+        let other = root.path().join("Games").join("GTA6");
+        write_game(&downloads, &files, false);
+        write_game(&other, &files, false);
+        let search = search_in(&files, &[&downloads], &[&root.path().join("Games")]);
+        assert_eq!(search.find(), Some(downloads.clone()));
+        assert_eq!(search.find_complete(), None);
+        assert_eq!(Config::initial_with(&root.path().join("base"), &search, None).paths.game_dir, downloads);
+        // From the roots too, with nothing beside the launcher.
+        let search = search_in(&files, &[], &[&root.path().join("Games")]);
+        assert_eq!(search.find(), Some(other));
+        // No exe anywhere: nothing.
+        assert_eq!(search_in(&files, &[], &[&root.path().join("base")]).find(), None);
+    }
+
+    /// The look at the drives, after the window: the game's folder for a config without one, with the limberdev.exe and,
+    /// on a first start only, the data folder it holds; nothing once the whole game is known.
+    #[test]
+    fn the_longer_look_gives_the_paths_that_change() {
+        let root = tempfile::tempdir().unwrap();
+        let files = game_files();
+        let (base, game) = (root.path().join("base"), root.path().join("Games").join("GTA6"));
+        write_game(&game, &files, true);
+        fs::create_dir_all(game.join("bin")).unwrap();
+        fs::write(game.join("bin/limberdev.exe"), "x").unwrap();
+        fs::create_dir_all(game.join("data").join(TITLE_ID)).unwrap();
+        let near = search_in(&files, &[], &[]);
+        let far = search_in(&files, &[], &[&root.path().join("Games")]);
+        let first = Config::initial_with(&base, &near, None);
+        assert_eq!(first.paths.game_dir, PathBuf::new());
+        assert!(first.found_game_with(&base, &near).is_none());
+        let found = first.found_game_with(&base, &far).unwrap();
+        assert_eq!(found.game_dir, game);
+        assert_eq!(found.limberdev_exe, game.join("bin/limberdev.exe"));
+        // The very paths a first start found when it looked everywhere at once.
+        assert_eq!(found, Config::initial_with(&base, &far, None).paths);
+        assert_eq!(found.data_dir, game.join("data"));
+        // Saved once: the data folder is the player's, whatever the game's folder holds.
+        first.save(&base).unwrap();
+        assert_eq!(first.found_game_with(&base, &far).unwrap().data_dir, first.paths.data_dir);
+        let known = Config { paths: found, ..first.clone() };
+        assert!(known.found_game_with(&base, &far).is_none());
+        // Pinned by LIMBERDEV_GAME_DIR; out of time.
+        assert!(first.found_game_with(&base, &GameSearch { env_dir: Some(base.clone()), ..search_in(&files, &[], &[&game]) }).is_none());
+        let late = GameSearch { until: Some(Instant::now()), ..search_in(&files, &[], &[&game]) };
+        assert!(first.found_game_with(&base, &late).is_none());
+    }
+
+    /// The first levels of every root come before the depths of the first one.
+    #[test]
+    fn a_deep_drive_does_not_keep_the_next_one_waiting() {
+        let root = tempfile::tempdir().unwrap();
+        let files = game_files();
+        let (deep, near) = (root.path().join("c/a/b/GTA6"), root.path().join("d/GTA6"));
+        write_game(&deep, &files, true);
+        write_game(&near, &files, true);
+        let search = search_in(&files, &[], &[&root.path().join("c"), &root.path().join("d")]);
+        assert_eq!(search.find(), Some(near));
+    }
+
+    /// A config 2.0.0 saved with the lone exe's folder: replaced (and saved) by the folder with the whole game. Not
+    /// while LIMBERDEV_GAME_DIR is set or the size check is turned off, and not when no whole game is found.
+    #[test]
+    fn a_saved_incomplete_game_folder_is_replaced_by_the_whole_game() {
+        let root = tempfile::tempdir().unwrap();
+        let files = game_files();
+        let downloads = root.path().join("Downloads");
+        let documents = root.path().join("Documents");
+        let game = documents.join("GTA").join("GTA6");
+        let base = root.path().join("base");
+        fs::create_dir_all(&base).unwrap();
+        write_game(&downloads, &files, false);
+        let mut saved = Config::default();
+        saved.paths.game_dir = downloads.clone();
+        saved.save(&base).unwrap();
+        let search = search_in(&files, &[&downloads], &[&documents]);
+
+        // No whole game yet: kept.
+        assert_eq!(Config::load_with(&base, &search, || None).unwrap().paths.game_dir, downloads);
+        write_game(&game, &files, true);
+        // LIMBERDEV_GAME_DIR set, or the size check turned off (environment or advanced options): kept.
+        let pinned = GameSearch { env_dir: Some(downloads.clone()), ..search_in(&files, &[], &[&documents]) };
+        assert_eq!(Config::load_with(&base, &pinned, || None).unwrap().paths.game_dir, downloads);
+        let unchecked = GameSearch { skip_check: true, ..search_in(&files, &[], &[&documents]) };
+        assert_eq!(Config::load_with(&base, &unchecked, || None).unwrap().paths.game_dir, downloads);
+        let mut skipped = saved.clone();
+        skipped.launch.advanced = "LIMBERDEV_SKIP_FILE_CHECK=1".into();
+        skipped.save(&base).unwrap();
+        assert_eq!(Config::load_with(&base, &search, || None).unwrap().paths.game_dir, downloads);
+        saved.save(&base).unwrap();
+
+        let loaded = Config::load_with(&base, &search, || None).unwrap();
+        assert_eq!(loaded.paths.game_dir, game);
+        assert_eq!(loaded.launch, saved.launch);
+        // Saved: the next start reads it without looking again.
+        let nothing = search_in(&files, &[], &[]);
+        assert_eq!(Config::load_with(&base, &nothing, || None).unwrap().paths.game_dir, game);
+    }
+
+    /// A game folder with the whole game, picked by the player or found, is never changed, even when another folder
+    /// with the whole game comes first in the search.
+    #[test]
+    fn a_saved_complete_game_folder_is_never_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let files = game_files();
+        let first = root.path().join("Games").join("A");
+        let picked = root.path().join("Elsewhere").join("GTA6");
+        let base = root.path().join("base");
+        fs::create_dir_all(&base).unwrap();
+        write_game(&first, &files, true);
+        write_game(&picked, &files, true);
+        let mut saved = Config::default();
+        saved.paths.game_dir = picked.clone();
+        saved.save(&base).unwrap();
+        let search = search_in(&files, &[&first], &[&root.path().join("Games")]);
+        assert_eq!(search.find_complete(), Some(first));
+        let before = fs::read(base.join("launcher-config.json")).unwrap();
+        assert_eq!(Config::load_with(&base, &search, || None).unwrap().paths.game_dir, picked);
+        assert_eq!(fs::read(base.join("launcher-config.json")).unwrap(), before, "not written back");
+    }
+
+    /// A config an editor saved as UTF-8 with a BOM (Notepad's "UTF-8 with BOM") loads with its values; the launcher
+    /// writes it back without one.
+    #[test]
+    fn a_config_saved_with_a_utf8_bom_loads_and_is_written_back_without_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::initial(dir.path());
+        config.paths.game_dir = dir.path().join("Game");
+        config.launch.resolution = "2560x1440".into();
+        config.language = "fr".into();
+        config.save(dir.path()).unwrap();
+        let path = dir.path().join("launcher-config.json");
+        let with_bom = |text: &str| [b"\xEF\xBB\xBF".as_slice(), text.as_bytes()].concat();
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, with_bom(&text)).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap(), config);
+        // A load that writes the file back (here: a language this launcher does not have) writes no BOM.
+        fs::write(&path, with_bom(&text.replace("\"language\": \"fr\"", "\"language\": \"xx\""))).unwrap();
+        assert_eq!(Config::load(dir.path()).unwrap().language, "");
+        let written = fs::read(&path).unwrap();
+        assert!(written.starts_with(b"{"), "{:?}", &written[..3]);
     }
 }

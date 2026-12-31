@@ -1,8 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Settings, HDR, mods and troubleshooting
-    url: https://github.com/rxmanocontact-del/LimberDev-main/blob/main/docs/LimberDev-guide.md
-    about: The guide answers most setup questions.
-  - name: Experimental Linux setup
-    url: https://github.com/rxmanocontact-del/LimberDev-main/blob/main/linux/README.md
-    about: Run the portable build with Proton or Wine and check the required files.
+  - name: Setup Help & Community Chat (Fluxer)
+    url: https://fluxer.gg/AIsq2bg7
+    about: Ask general installation, controls, or tuning questions on Fluxer before opening an issue.
+  - name: Troubleshooting & Crash Guide
+    url: https://github.com/rxmanocontact-del/LimberDev-main/blob/main/docs/troubleshooting-and-crashes.md
+    about: Check known errors (0x887A0005/0006, exit codes, black world, audio, cache) first.
+  - name: Frequently Asked Questions
+    url: https://github.com/rxmanocontact-del/LimberDev-main/blob/main/docs/faq.md
+    about: Read the FAQ for common questions on saves, performance, upscalers, and updates.

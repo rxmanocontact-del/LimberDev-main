@@ -1,18 +1,32 @@
-name: Feature request
-description: An idea or improvement for LimberDev.
-labels: ["enhancement"]
+name: Feature / QoL Request
+description: Suggest an improvement, setting, or quality-of-life feature.
+title: "[Feature]: "
+labels: ["enhancement", "triage"]
 body:
   - type: textarea
-    id: idea
+    id: problem
     attributes:
-      label: What would you like?
-      description: What it should do, and why it would help you.
+      label: Problem or Motivation
+      description: What limitation or annoyance does this solve?
     validations:
       required: true
+
   - type: textarea
-    id: links
+    id: proposal
     attributes:
-      label: Links
-      description: Another build, mod or LarpCity PR that already does it, if any.
+      label: Proposed Solution
+      description: Describe the option, env var, F10 menu row, or behavior you want (and whether it should be opt-in).
     validations:
-      required: false
+      required: true
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Target Platform
+      options:
+        - All platforms
+        - Windows (NVIDIA)
+        - Windows (AMD)
+        - Linux / Proton / SteamOS
+    validations:
+      required: true

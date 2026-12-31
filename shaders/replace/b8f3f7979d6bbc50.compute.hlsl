@@ -19,7 +19,7 @@
 // 0xf7c); a barrier (0xfbc); thread 0, if live, makes the counts of each class exclusive sums over the 16
 // waves (0xfe8-0x1024) and puts the group's first element of class c, the dword at element s6, byte 4 c of
 // table 1 +0x40, into dword 800 + c (0x1028-0x1048); a barrier (0x105c); then each live thread, per class c
-// of its mask, stores the widened tile word in the four components of table 0 +0x780's typed buffer at
+// of its mask, stores x | (y << 9) | (word << 16, without its bit 16) in the four components of table 0 +0x780's typed buffer at
 // element (dword c of table 1 +0x20) + dword 800 + c + dword c * 32 + w + its count below (0x1060-0x110c).
 // The program writes memory there alone.
 //
@@ -67,9 +67,15 @@
 //   shifts with them; table 0 +0x780 is one handle for the load (0x124) and the stores (0x10f4), as the
 //   console's one descriptor s[12:15].
 // - thread 0's clears and sums done by thread 0: by thread t the clear of dword t (t < 800) and the sums of
-//   class t (t < 25), each under thread 0's test, which every thread makes for itself (gid = s6 << 10 through
-//   the same division, compares and count). Each class's sums touch only its own dwords (c * 32 + w for w up
-//   to 15, 800 + c); the dwords and their values are the console's.
+//   class t (t < 25). Each class's sums touch only its own dwords (c * 32 + w for w up to 15, 800 + c); the
+//   dwords and their values are the console's whenever thread 0 is live.
+// - thread 0's liveness test in front of the clears and the sums (the console skips both when thread 0's own
+//   tile is not live): they run for every group, as another port's native fix (GPL-3.0-or-later,
+//   by_hash CODE, "thread 0 chosen from every lane") makes them. Under a padded tile-row pitch thread 0 can
+//   lie in the right-margin padding while later threads wrap onto live rows; the console's counts of the live
+//   waves then stay raw, the dead waves' dwords and dwords 800-824 hold whatever group-shared memory held,
+//   and the group's tiles land at wrong list slots (16 x 16 blocks of lost or doubled shadow). The count kernel
+//   (eae3498e6553afa8) stores its counts for every group with a live tile to match.
 // - the barriers' order of all memory (AllMemoryBarrierWithGroupSync): each orders group-shared memory alone.
 //   Every buffer read before a barrier has its value used before it (the word in the mask and the counts'
 //   exchange, the first elements in dwords 800-824), and every buffer write follows the last barrier.
@@ -90,10 +96,9 @@
 // Not established:
 // - The numbering of the threads: the conversion rules let it go for a group of one console wave; this group is 16, and
 //   whether the host's lanes of a wave are always 32 consecutive threads of the group is not shown here.
-// - Thread 0: the console clears and sums only when thread 0 is live; when it is not, the counts of the live
-//   waves stay raw and dwords 800-824 hold what group-shared memory held, here as on the console (whose
-//   contents are not the host's). Thread 0 can be not live while another is only through the x test (x of
-//   s6 << 10 past f17 while a later thread's row wraps to x = 0), which depends on s10 and f17, not read.
+// - Thread 0: the console clears and sums only when thread 0 is live; here always (above). Thread 0 can be
+//   not live while another is only through the x test (x of s6 << 10 past f17 while a later thread's row
+//   wraps to x = 0), which depends on s10 and f17, not read.
 // - The console's v_rcp_iflag_f32 (0x58) is an approximation; here, as in the translation, a division. The
 //   corrections (0x98-0xc4) make the quotient exact for s10 != 0; for s10 == 0 the result is the host's
 //   conversion of +inf.
@@ -108,8 +113,7 @@ cbuffer UserData : register(b0, space0) { uint4 ud[2]; };   // ud[1].x table 0 (
 ByteAddressBuffer table_lists : register(t252, space1);
 ByteAddressBuffer view_shifts : register(t253, space1);
 
-static const uint NULL_SLOT = 999999u;
-static const uint HEAP_VIEW_SLOT = 606783u;
+#include "view_heap_layout.hlsli"
 static const uint MAX_BYTE = 2147483584u;
 static const uint MAX_ELEMENT = 134217727u;
 
@@ -193,12 +197,6 @@ void main(uint3 group_id : SV_GroupID)
         live = true;
     }
 
-    // Thread 0's test (0xfc-0x130 for gid = s6 << 10), which every thread makes for itself: thread 0 alone
-    // clears the counts (0x28c-0xf2c) and makes their sums (0xfc0-0x1050), and only when it is live.
-    uint x0, y0;
-    divide(group << 10u, width, y0, x0);
-    bool live0 = edge_x > float(x0 << 4u) && edge_y > float(y0 << 4u) && (group << 10u) < count;
-
     // 0x138-0x280: its classes, at most two, as a mask.
     uint mask = 0u;
     if (live && (word & 1u) != 0u)
@@ -242,8 +240,8 @@ void main(uint3 group_id : SV_GroupID)
     if (lane == 0u)
         xch[host_wave * 26u + 25u] = (live_lanes != 0u) ? 1u : 0u;
 
-    // 0x28c-0xf2c: the counts cleared, dwords 0 to 799, when thread 0 is live.
-    if (live0 && t < 800u)
+    // 0x28c-0xf2c: the counts cleared, dwords 0 to 799 (whether or not thread 0 is live, above).
+    if (t < 800u)
         lds[t] = 0u;
     GroupMemoryBarrierWithGroupSync();          // 0xf34
 
@@ -259,10 +257,10 @@ void main(uint3 group_id : SV_GroupID)
     }
     GroupMemoryBarrierWithGroupSync();          // 0xfbc
 
-    // 0xfc0-0x1050, when thread 0 is live, class c by thread c: the counts made exclusive sums over the 16
-    // waves (0xffc), and the group's first element, the dword at element s6, byte 4 c of table 1 +0x40 (its
-    // stride 100; descriptor 0xfc8, load 0x1038).
-    if (live0 && t < 25u)
+    // 0xfc0-0x1050, class c by thread c (whether or not thread 0 is live, above): the counts made exclusive
+    // sums over the 16 waves (0xffc), and the group's first element, the dword at element s6, byte 4 c of
+    // table 1 +0x40 (its stride 100; descriptor 0xfc8, load 0x1038).
+    if (t < 25u)
     {
         uint c = t;
         uint sum = 0u;
@@ -285,8 +283,7 @@ void main(uint3 group_id : SV_GroupID)
 
     // 0x1060-0x110c: per class of the thread, its element: the class's first, dword 2 c of table 1 +0x20
     // (stride 8; descriptor 0x1060, load 0x10b8), plus the group's, the wave's and the lane's; there the word
-    // in all four components of table 0 +0x780's typed buffer. Only word & 1 passes the class
-    // test, so tile readers can restore that bit and use bit 16 for the high bit of y.
+    // x | (y << 9) | (word << 16, without its bit 16), in the four components of table 0 +0x780's typed buffer.
     if (live)
     {
         uint fe = list_word(table1, 32u);

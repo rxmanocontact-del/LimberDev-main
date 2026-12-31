@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LimberDev
+Comment=LimberDev Launcher
+Exec=LimberDev
+Icon=app.limberdev.launcher
+Terminal=false
+Categories=Game;
+StartupNotify=true
+StartupWMClass=LimberDev

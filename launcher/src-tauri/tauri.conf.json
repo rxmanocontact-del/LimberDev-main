@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "LimberDev",
-  "version": "1.1.2",
-  "identifier": "app.skuza.LimberDev",
+  "version": "2.2.6",
+  "identifier": "app.limberdev.launcher",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -20,21 +20,22 @@
         "height": 700,
         "minWidth": 820,
         "minHeight": 560,
-        "backgroundColor": "#2a0f45",
-        "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
+        "backgroundColor": "#0c0b0a",
+        "center": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; style-src-attr 'unsafe-inline'; connect-src ipc: http://ipc.localhost; media-src 'self'"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {
     "active": false,
     "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.png",
       "icons/icon.ico"
-    ],
-    "publisher": "LimberDev",
-    "copyright": "LimberDev by skuza and contributors, GPL-3.0-or-later"
+    ]
   },
-  "mainBinaryName": "LimberDev-launcher"
+  "mainBinaryName": "LimberDevLauncher"
 }

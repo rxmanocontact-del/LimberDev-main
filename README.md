@@ -1,520 +1,378 @@
-# LimberDev
-
-**A compatibility environment for running an Xbox Series title on PC.**
-
-LimberDev brings together a runtime, a desktop launcher, and tools for preparation and diagnostics. It provides a way to configure your own copy of the game on Windows, adjust image quality, monitor memory usage, and inspect system behavior. Experimental tools are also available for Linux and renderer testing.
-
-This project is independent of the game's developer and publisher. It does not include the game, its content files, saved games, or third-party licenses. Each user needs a legitimate, compatible copy of the title.
-
-## Contents
-
-- [Project overview](#project-overview)
-- [Before you begin](#before-you-begin)
-- [Requirements](#requirements)
-- [Windows installation](#windows-installation)
-- [First launch](#first-launch)
-- [Launcher guide](#launcher-guide)
-- [Graphics configuration](#graphics-configuration)
-- [Upscaling and frame generation](#upscaling-and-frame-generation)
-- [Display and HDR](#display-and-hdr)
-- [Controls and camera](#controls-and-camera)
-- [Shaders and cache](#shaders-and-cache)
-- [Saved games](#saved-games)
-- [Mods](#mods)
-- [Performance and measurements](#performance-and-measurements)
-- [Troubleshooting](#troubleshooting)
-- [Privacy and security](#privacy-and-security)
-- [Experimental Linux support](#experimental-linux-support)
-- [Command-line usage](#command-line-usage)
-- [Building from source](#building-from-source)
-- [Code organization](#code-organization)
-- [Testing and development](#testing-and-development)
-- [Frequently asked questions](#frequently-asked-questions)
-- [License](#license)
-- [Repository](#repository)
-
-## Project overview
-
-LimberDev consists of several pieces that work together during a session. The launcher saves preferences, locates the game installation, and prepares the required components. The main executable loads compatible content and handles execution. Diagnostic tools help you inspect what happens during startup and gameplay.
-
-The main areas of the project include the following.
-
-- **Desktop launcher.** Brings launching, settings, saves, mods, and system tools into one interface.
-- **Graphics profiles.** Let you select a console profile and adjust image quality separately.
-- **Shader preparation.** Offers preparation modes with different levels of work before a session.
-- **Controls and menus.** Includes key bindings, controller options, and a settings menu available during gameplay.
-- **Performance information.** Shows frames per second, frame times, and other data available through the overlays.
-- **Maintenance tools.** Help inspect runtimes, paths, configuration files, and available storage.
-- **Experimental options.** Some features depend on the operating system, driver, GPU, or specific project version.
-
-Compatibility can change between releases. If an option is disabled or the log reports that a feature is unavailable, check its requirements before changing other settings.
-
-## Before you begin
-
-Prepare your own copy of the game and the LimberDev package for your system. Back up important saves before importing data, changing paths, or trying a new version.
-
-1. Make sure your Windows account can access the game folder.
-2. Choose a separate folder for LimberDev. Avoid mixing its files with another installation.
-3. Check the free space available for runtimes, logs, and the shader cache.
-4. Identify the GPU your system uses and check its driver version.
-5. If you are moving from another installation, keep copies of the settings and saves you want to retain.
-
-Some option names may vary with the launcher language. Configuration paths and log messages can help you locate a feature when its interface label differs.
-
-## Requirements
-
-### Windows
-
-The Windows environment targets x64 systems running Windows 10 or 11. The processor must support the instructions required by the build, including AVX2 for the x86-64-v3 configuration. Some experimental features have additional operating system version requirements.
-
-As a starting point, the project targets NVIDIA RTX and AMD Radeon RX 6000 or newer cards with at least 8 GB of video memory. AMD support remains experimental and depends on the model and driver. Meeting the minimum does not ensure that every option is available.
-
-The renderer uses Direct3D 12 and may require Shader Model 6.6, specific resource binding capabilities, and support for wave operations. Ray tracing features require compatible DXR capabilities. On systems with multiple GPUs, check that the launcher and game are using the intended adapter.
-
-### Runtime components
-
-Some features need additional libraries. The launcher has a system runtime section where you can inspect installed components and, when appropriate, obtain optional ones. Availability depends on the distribution and platform.
-
-The Windows launcher uses WebView2 to display its interface. If Windows reports that this component is missing, install or repair the corresponding runtime before opening the launcher again. The command-line executable can be used without the graphical interface once its runtime environment is ready.
-
-Graphics components may include the Direct3D 12 Agility runtime and libraries for upscaling or frame generation. Review each component's terms before installing it. Features you do not use can remain uninstalled when the configuration permits.
-
-### Memory and storage
-
-Memory usage changes with resolution, console profile, texture quality, and enabled features. Memory reserved by other applications also reduces the headroom available to the game.
-
-Shader preparation can create large files and take several minutes. The first session usually requires more work than a later session with a compatible cache. Leave free space on both the installation drive and the drive holding the cache.
-
-If the system approaches its memory limit, try a lower output resolution and a more moderate quality profile. Check the result in a comparable scene before increasing individual settings.
-
-## Windows installation
-
-### Portable distribution
-
-1. Obtain the LimberDev package from the repository listed at the end of this document.
-2. If the distribution includes a SHA-256 checksum, compare the published value with the downloaded file before running it.
-3. Extract the entire package into a folder where your account has write access.
-4. Keep `LimberDev-launcher.exe` and `LimberDev.exe` alongside the other distribution files.
-5. Open the launcher and select your game folder in the folder settings.
-
-Do not run the executable directly from the archive. Some components need neighboring files and must write data during preparation. If Windows blocks a file, verify the package's origin and integrity first.
-
-For a portable installation, the project supports a marker file named `LimberDev-portable.txt` next to the launcher. Create it before the first launch if you want to use the portable mode provided by that build. Check the active paths in the launcher to confirm where data is stored.
-
-## First launch
-
-The first launch checks that the launcher, game, and runtimes are located correctly. It also gives you a starting configuration that you can repeat when investigating a problem.
-
-1. Open **Settings** and find the launcher folder section.
-2. Select the folder containing the compatible game executable. If the distribution uses a `game` subfolder, check that the selector detects the correct location.
-3. In **System**, review the hardware information and available runtimes.
-4. Choose an initial graphics profile under **Settings → Graphics**. If you are unsure how much headroom your GPU has, start with moderate quality.
-5. Check the resolution and target display under **Settings → Display**.
-6. Prepare shaders if the option is available. Wait for the process to finish and review any warnings.
-7. Select **Play**. Enter the game menu and check that the controls and image behave as expected.
-8. Close the session normally so pending writes can finish.
-
-If startup takes longer than expected, check the preparation status before closing the process. When an indicator stays unchanged for a long time, the logs and resource usage can help distinguish active work from a failure.
-
-## Launcher guide
-
-The launcher organizes its main controls into **Play**, **Settings**, **Saves**, **Mods**, and **System**. The visual arrangement may vary across versions and window sizes. Saved options are generally reused at the next launch, while some changes require restarting the game.
-
-### Play
-
-The main page displays launch status and a summary of the current configuration. You can open the game here when the required paths and components are available.
-
-Before selecting **Play**, check that the profile, display, and estimated memory usage match what you intend to test. The memory estimate is a planning aid and can differ from actual usage in a demanding scene.
-
-If the button offers additional actions, check the selected action's name. Preparing shaders, starting a session, and opening diagnostics are separate operations with different completion times.
-
-### Settings
-
-The settings page groups graphics, display, controls, game, and launcher options. Saved changes are reused on the next launch. Options available during a session may behave differently if they require the renderer to restart.
-
-When changing a profile or preset, review which individual values changed. If the interface offers **Undo**, use it to restore the values affected by the most recent profile change in that session.
-
-The launcher section includes paths, language, and component installation options. The launcher language is independent of the language the game may offer for text and subtitles.
-
-### Saves
-
-The saves page lets you locate the active folder and, depending on the version, use or import data from another installation. Before importing, check whether the destination folder already contains saves.
-
-**Use this folder** changes the location in use without necessarily copying files. **Import** copies data when the import conditions are met. Keep an independent backup before either operation if your progress is important.
-
-### Mods
-
-The mods section lets you open the relevant folder and review detected add-ons. If you add files manually, return to the launcher to refresh the list when needed.
-
-Add-ons can execute code inside the game process. Install only files from trusted sources and check compatibility with your version. Disable mods before investigating startup failures.
-
-### System
-
-The system section collects hardware information, runtimes, and diagnostic tools. Some versions include Windows configuration recommendations and measurement options.
-
-Recommendations can affect system settings. Read the description of each change, save your work, and keep in mind that some changes require administrator access or a restart. Avoid applying unfamiliar changes simply to clear a warning.
-
-## Graphics configuration
-
-Graphics configuration combines a console profile with individual quality options. The profile establishes a baseline, while quality settings let you adapt the image to your system. A selection can change several options at once, so review the summary after each change.
-
-### Choosing a profile
-
-The Series S and Series X profiles represent different configurations. Series S can be a useful starting point when the GPU has less memory or when you want a moderate graphics workload. Series X may require more resources and produce visual differences in certain scenes.
-
-Test both profiles at the same output resolution and FPS limit if you want to compare them. Visit an area with varied geometry, traffic, and effects. Check behavior while moving quickly as well, since resource loading can change throughout the route.
-
-### Renderer
-
-The standard renderer has the broadest integration with project options. An experimental native path also uses game data in a different way. Its availability depends on specific hardware capabilities, including mesh shaders and DXR.
-
-The experimental path may require a recent Windows 11 version. Some features, including certain HDR, ray reconstruction, upscaling, and mod options, may be unavailable. Review the launcher messages and logs before enabling it.
-
-The first launch of a new rendering path may require additional preparation. Follow the on-screen instructions and allow the processes to finish. If the application opens again after closing a preparation session, wait for the status to settle.
-
-## Upscaling and frame generation
-
-Upscaling produces an output image from a potentially different internal resolution. Available modes depend on the GPU, installed libraries, and selected renderer. The launcher may show an estimate of the internal resolution associated with the selected mode.
-
-### Upscaling modes
-
-- **Native / DLAA.** When available, uses an internal resolution close to or equal to the output resolution for the corresponding mode.
-- **Quality.** Prioritizes a higher internal resolution among the usual upscaling modes.
-- **Balanced.** Provides a middle ground between image quality and rendering workload.
-- **Performance.** Reduces the internal resolution to lower part of the GPU workload.
-- **Auto.** Selects a mode according to the active profile's rules. Check the effective value when comparing sessions.
-
-Internal dimensions may be rounded to satisfy renderer requirements. Check the performance overlay if you need to see the size the game is actually using.
-
-### DLSS, FSR, and XeSS
-
-Available upscaling options may include DLSS, FSR, and XeSS. Each technology has its own hardware and component requirements. The launcher can display the required runtimes in the system section when the build provides that feature.
-
-If a technology does not appear, first check the active adapter and installed components. Then review the driver version's compatibility. A saved setting may fall back to another mode when the requested feature is unavailable.
-
-On compatible systems, DLSS may offer additional reconstruction options or experimental models. These features depend on the GPU generation and available libraries. Review installation messages before enabling them.
-
-### Frame generation
-
-Frame generation inserts additional images between rendered frames. The presented frame rate can rise without a proportional increase in the rate at which the game processes input. To evaluate responsiveness, also consider the base frame rate and any available latency measurements.
-
-Select a generation technology and multiplier supported by your system. Some combinations require restarting the game. Low-latency options can depend on the active technology and driver.
-
-When comparing configurations, record whether frame generation was enabled. To measure renderer cost, disable it during the test and keep the resolution and upscaling mode constant.
-
-## Display and HDR
-
-The display section lets you select the video output, resolution, and frame rate limit. On systems with multiple displays, choose the monitor where you want the game to open and review its available resolutions.
-
-### Resolution and window placement
-
-Automatic mode uses information from the selected display according to the available options. If you need a specific resolution, choose it before starting the game. Changes to the display or HDR mode may require a restart.
-
-On Windows, some builds remember the window's position and size. If the game opens on an unexpected screen, review the monitor selection and Windows display configuration. Also check whether windowed mode retained an earlier position.
-
-### HDR
-
-To use HDR, enable it in Windows for the corresponding display and turn it on in the launcher. Restart the game so it can select the appropriate output. If the picture looks washed out, check the system and monitor HDR configuration first.
-
-Settings may include peak brightness, black level, picture brightness, and interface brightness. Set peak brightness according to the actual capabilities of your display. Interface brightness controls the appearance of menus and overlays.
-
-Custom values can override the game's own HDR settings. To restore the original behavior, reset the corresponding options to their defaults. Make adjustments in a scene containing both shadows and bright highlights.
-
-## Controls and camera
-
-Control options include keyboard bindings and settings for supported controllers. Review the key layout before starting a session and avoid assigning the same input to actions you need simultaneously.
-
-### Keyboard and mouse
-
-Open **Settings → Controls → Key bindings** to review assignments. Some builds allow you to edit `bindings.ini` and reload changes during a session. Save a copy before editing the file manually.
-
-If you use a high-polling-rate mouse and notice irregular behavior, review the input processing options documented for your build. Try one change at a time and check both camera movement and frame times.
-
-### Controllers
-
-Multiple controllers or active remapping programs can cause duplicate input or delays. Temporarily disconnect additional devices and test the primary controller. Check whether an external application is creating a virtual controller.
-
-Some PlayStation controllers may require SDL3 and the SDL input mode in settings. Restart the game after changing the input method. If automatic mode works correctly, you can keep it.
-
-Vibration strength and trigger options depend on the device and input method. Check saved values when switching between input modes.
-
-### In-game menu
-
-- **F9** changes the performance display in the usual configuration. It can cycle through compact, full, and disabled overlays.
-- **F10** opens the settings menu during gameplay. Use the mouse, keyboard, or controller as supported by the available options.
-- **F11** can control performance alerts when that feature is active.
-- **F7** can toggle the first-person camera when enabled in a compatible build.
-
-If you change the overlay key, make sure it does not conflict with another action. The settings menu retains its reserved access key in the documented configurations.
-
-## Shaders and cache
-
-Shader preparation translates and organizes graphics work needed later during execution. The cache retains compatible results to reduce repeated work. Updating the project, driver, or certain settings can require partial preparation again.
-
-### Preparation modes
-
-When a build offers several modes, the launcher lets you choose how much work to perform before playing. Fast mode focuses on available translation. Balanced and full modes can also prepare graphics pipeline resources, with different coverage.
-
-Full preparation can take longer and use more storage. Choose a mode based on the time available and how much work you prefer to perform in advance. Review the result for skipped or failed items when it finishes.
-
-### Cache reuse
-
-The cache can contain translated shader data, driver pipeline data, and startup information. Each type has its own compatibility checks. A driver update or a change to a shader can affect some entries while leaving others usable.
-
-To compare startup times, keep the same project build, driver, settings, and cache path. Measure the first preparation separately from a subsequent launch. Check the logs for reused and newly created entries when those counters are available.
-
-If you need to move the cache, close the game and launcher first. Confirm the new path in settings before preparing shaders again. Keep saved games separate from cache maintenance so that a cleanup cannot remove your progress.
-
-## Saved games
-
-The saves folder can be configured in the launcher. Before moving data, close the game and locate the active path. Copy the entire folder to a backup location that is not used as a write destination.
-
-To use existing saves, open **Saves** and select the appropriate operation. Changing the active folder makes the project use that location. Importing copies files and may be limited to an empty destination folder.
-
-After changing the location, start the game and verify that the expected progress appears. Close it normally before making another copy. If saves do not appear, check the path and permissions before creating a new save there.
-
-Keep separate backups when testing experimental builds. A backup lets you recover an earlier state if the data format or configuration changes.
-
-## Mods
-
-Open **Mods → Folders** to locate the add-on folder. Depending on the build, supported files may include extensions such as `.dll` or `.asi`. Review the instructions for each add-on before copying it.
-
-Install one add-on at a time and check that the game still starts. If a problem appears, disable the mods and reproduce the failure with the same graphics configuration. Keep a list of the files used so conflicts can be identified.
-
-Executable mods can access files and resources on your system. Use trusted sources, check their origin, and avoid running unknown add-ons. Compatibility can change after updating LimberDev or the game.
-
-## Performance and measurements
-
-The performance overlay shows FPS and frame times during a session. The full view can display an interval graph and mark hitches. A high average can coexist with visible pauses, so frame consistency is worth checking as well.
-
-### Comparing two configurations
-
-1. Record the LimberDev version, driver, GPU, CPU, and available memory.
-2. Fix the console profile, resolution, upscaling, frame generation, and FPS limit.
-3. Choose a save and route you can repeat under similar conditions.
-4. Separate initial loading from the segment you want to measure. For warm-cache runs, prepare both configurations the same way.
-5. Repeat the route several times and keep the individual results.
-6. Compare the average and frame times, along with any pauses you observe.
-
-When using frame generation, record rendered and presented frame rates separately if the tool allows it. Figures obtained with different methods can describe different stages of the output.
-
-## Troubleshooting
-
-### The launcher does not open
-
-Check that you extracted the entire package and that the executable is alongside its supporting files. If you see a WebView2 warning, check the installation of that component in Windows. Review available logs before reinstalling the project.
-
-If Windows displays a security warning, verify the file's origin and checksum when available. Avoid disabling system protections to run a file whose origin you have not confirmed.
-
-### The game is not detected
-
-Check the selected path and confirm that the title's executable is in the expected location. Make sure the installation is complete and that you have read permission. An incompatible game version may require specific changes to the runtime.
-
-Save the exact launcher message. If you moved the game folder, update its path and repeat the check before modifying the original files.
-
-### Preparation appears stuck
-
-Check the status and logs. Watch for changes to cache files and activity on the CPU or drive. Preparation can be substantial on the first launch.
-
-If the process ends with an error, keep the log and check free storage. Confirm that the cache folder is writable and the driver is installed correctly. Avoid running multiple preparation jobs against the same folder at once.
-
-### Unexpected crashes
-
-Note when the crash happens and whether you can reproduce it. Review the graphics profile, driver version, and active mods. Try a known configuration without experimental options and keep the log from each attempt.
-
-If the issue appeared after an update, compare the components in use and confirm that the launcher and executable belong to the same distribution. Keep a backup of your saves before trying another version.
-
-### Visual errors
-
-Record the area, camera movement, and active settings. Try disabling frame generation and then selecting another available upscaling mode. If the problem occurs only with a particular technology, include that detail in the report.
-
-For HDR problems, check the selected display and Windows configuration. Restart the game after changing the output mode. If you use the experimental renderer, check which features it supports first.
-
-### Controls do not respond
-
-Make sure the game has focus and the bindings match the active device. Temporarily disconnect extra controllers and check remapping applications. If you change the controller input mode, restart the game when prompted.
-
-### What to include in a report
-
-- Project version and version of the title used.
-- Operating system, GPU, driver, CPU, and available memory.
-- Graphics profile, resolution, upscaling, and frame generation.
-- Specific steps to reproduce the issue and the expected result.
-- Error message and relevant log excerpt, reviewed for personal information.
-- Results of additional tests and whether mods were used.
-
-Submit the report through the repository's available options when appropriate. Do not attach game files, credentials, private saves, or memory dumps without reviewing their contents.
-
-## Privacy and security
-
-Local logs can contain usernames, paths, and system details. Review them before sharing. The launcher's diagnostic options may copy hardware and configuration information to help with analysis.
-
-When a build offers crash report submission, review the information and consent option. Submission availability depends on how the project was built and configured. You can review the preferences in launcher settings.
-
-Obtain distributions from the repository listed in this document. Check published checksums when available and avoid modified packages from unknown sources. Keep backups of your data and keep your operating system up to date.
-
-## Experimental Linux support
-
-The project includes tools for trying the runtime through Proton or Wine. Compatibility is experimental and depends on the distribution, Vulkan driver, adapter, and compatibility environment. Some Windows features may be missing or behave differently.
-
-### Preparation
-
-You need a compatible processor, a working 64-bit Vulkan driver, and the packages required by your distribution's launcher. The Linux documentation describes dependencies for graphical and terminal use. Make sure Vulkan identifies your physical GPU before investigating project failures.
-
-Extract the Linux package into a writable folder. Keep the launcher, main executable, and supporting resources together. Select an installed Proton or Wine environment and check its prefix path.
-
-### Graphical startup
-
-1. Open the Linux launcher from the extracted folder.
-2. Select the location of your game copy.
-3. In **System**, choose the runtime environment and review the detected configuration.
-4. Run the setup check and review any missing components.
-5. Start with a moderate profile and frame generation disabled.
-6. Prepare shaders and select **Play** when preparation finishes.
-
-The first launch may create a prefix and download components for the selected environment. If the launcher offers to install a shader compiler, review its terms before confirming installation.
-
-## Command-line usage
-
-The main executable provides a command-line interface for inspecting configuration and performing certain tasks without opening the launcher. Run these examples from a terminal in the LimberDev folder. Replace example paths with paths on your system.
-
-### Inspect options
+<h1 align="center">
+  <br>
+  <a>
+  <img src="launcher/src/assets/logo/limberdev-logo-full.svg" alt="LimberDev" width="200">
+</a>
+
+  <br>
+  <b>LimberDev</b>
+  <br>
+</h1>
+
+<h4 align="center">Grand Theft Auto VI (Xbox Series) running on Windows, from your own copy.
+</h4>
+
+<p align="center">
+  <a href="#where-it-stands">Status</a> |
+  <a href="#playing-it">Playing it</a> |
+  <a href="#installing-with-the-limberdev-launcher">Installing</a> |
+  <a href="#in-the-game">In the game</a> |
+  <a href="#without-the-launcher">Without the launcher</a> |
+  <a href="#known-problems">Known problems</a> |
+  <a href="#how-it-fits-together">How it fits together</a> |
+  <a href="#want-to-help">Want to help?</a> |
+  <a href="#credits">Credits</a> |
+  <a href="#license">License</a> |
+  <a href="https://discord.gg/GrandTheftPC">Discord</a>
+</p>
+
+> [!IMPORTANT]
+> Contributions and issues belong on [the LimberDev repository](https://github.com/rxmanocontact-del/LimberDev-main).
+
+**LimberDev** runs the Xbox Series build of Grand Theft Auto VI natively on Windows, on Direct3D 12, from a copy the
+player supplies. The console's processor is x86-64 like a PC's, so the game's own code is loaded and run as it is;
+the console's system software is reimplemented, and its graphics programs are translated for the PC's graphics card.
+`limberdev.exe` is that compatibility layer; the **LimberDev launcher** (`limberdev-launcher.exe` in the release archive) installs, configures, updates and
+starts it.
+
+This page describes **LimberDev 2** (version 2.0.0 and later): the new launcher and the runtime it ships with.
+
+> [!IMPORTANT]
+> **This repository contains no game files, code or assets**, no keys and no executable of the game, and it does not
+> explain how to get them. You need your own copy, with its files already readable on disk. Nothing here decrypts or
+> works around any protection, and nothing connects to Xbox or Rockstar services. Everything LimberDev creates from the
+> game (translated shaders, compiled pipelines, caches and your saves) comes from your copy and stays on your PC:
+> never share those files. LimberDev is not affiliated with or endorsed by the game's publisher or by Microsoft.
+
+Discord: https://discord.gg/rTcAjtxBAg
+
+## Where it stands
+
+**Playable in the open world, below the goal of a steady 30 frames a second.** Version 2.0.0, as the project's
+testers found it on 2026-12-13.
+
+| | |
+|---|---|
+| First start | the shader preparation with an empty cache can take about 30 minutes on a mid-range card. Measured on 2026-12-13: about 22 minutes on an RTX 3090 with an i9-13900K, about 92 minutes on an RTX 4060 with a 6-core Ryzen 5 3600 ([details](docs/pipeline-recipes.md)). Later starts take seconds |
+| What works | loading a save into the open world; walking and driving; keyboard and mouse, Xbox and PlayStation pads, each with its own button prompts ([controls](docs/controls-and-input.md)) |
+| Players' reports | RTX 4060 Laptop: about 20 to 29 frames a second (a player's first report of 2.0.2, 2026-12-14; settings not stated) |
+| Goal | a steady 30 rendered frames a second. **Not reached yet**: the frame rate is what most of the work goes into |
+
+## Playing it
+
+### Before you start
+
+By following these steps you agree to use only a copy of the game that you obtained lawfully, and you confirm that
+you own or are otherwise authorised to use the copy you point LimberDev at. The project does not help you obtain it and
+does not support unlawfully obtained copies. If that is not the case, do not continue.
+
+Do not ask for, link to or distribute repackaged builds that bundle proprietary code, assets, keys or cracks: such a
+package is not this project, and problems it causes are out of scope. If you share a build, share this repository's
+source and let each player supply their own copy.
+
+### What you need
+
+- **Your own copy** of the Xbox Series package, **version 1.0.2.1**, with its files readable on disk: the folder that
+  holds `game_scarlett_master.exe`. The launcher can check every file of it against the package's sizes and SHA-256
+  (PC Setup, *Game files*).
+- **Windows 10 or 11, 64-bit.** The launcher installs Microsoft's Direct3D 12 Agility SDK runtime beside
+  `limberdev.exe` by itself.
+- **A graphics card with hardware ray tracing: DirectX Raytracing (DXR) tier 1.1**, shader model 6.6 with
+  barycentrics, and mesh shaders: an NVIDIA RTX 20, an AMD RX 6000, an Intel Arc B or a newer one. (An Arc A has no
+  barycentrics.) A card or a driver without them stops at start with exit code 78 and a line that says which one is
+  missing. A DXR 1.0 card (GTX 1660) starts too, without ray tracing and with an estimate of its light: few
+  players have tried it
+  ([docs/troubleshooting-and-crashes.md](docs/troubleshooting-and-crashes.md)). LimberDev is tuned and tested on
+  **NVIDIA GeForce RTX** cards; the launcher's PC Setup page warns on other cards.
+- **Video memory** decides the console profile the launcher recommends (`launcher/src-tauri/src/pcsetup.rs`):
+
+  | Video memory | Recommended |
+  |---|---|
+  | under 7 GB | Series S profile, textures two levels down |
+  | 7 to 10 GB | Series S profile |
+  | 11 GB and more | Series X profile |
+
+  On its very first start the launcher picks the profile from this table (Series S when the video memory cannot be
+  read). After that the choice is yours: PC Setup offers the recommendation with an *Apply* button and never changes
+  a saved setting by itself.
+
+- **16 GB of RAM or more, and a Windows page file.** The game commits far more memory than most PCs have; with the
+  page file turned off it crashes. The PC Setup page checks both.
+- **Disk space** for the shader cache and the compiled pipelines, which the first start writes: about 5 GB on the
+  drive of the shader cache. With less, the game says how much is missing and starts without them, with stutters.
+
+### Installing with the LimberDev launcher
+
+The repository's releases page offers two ways to the same
+install. The release lists the SHA-256 of its files (`SHA256SUMS.txt`): in PowerShell, for example,
+`Get-FileHash .\limberdev-win64.zip -Algorithm SHA256`. The launcher is not signed: if Windows SmartScreen stops it,
+choose **More info**, then **Run anyway**.
+
+- **`LimberDevLauncher.exe` alone.** Download it and run it. It is the launcher by itself: on its first start it offers to
+  install LimberDev into `C:\LimberDev` (or a `LimberDev` folder where you choose, on another drive for example), then downloads the release's
+  `limberdev-win64.zip`, checks it against the release's SHA-256, extracts it there and starts again from there.
+- **Or `limberdev-win64.zip`.** Download it and **extract the whole archive** into a folder of its own (not into the
+  game's folder): `limberdev-launcher.exe`, `limberdev.exe` and the other files must stay
+  together. Then run **`limberdev-launcher.exe`**. On its first start it offers to install itself, with those files,
+  into `C:\LimberDev` (or a `LimberDev` folder where you choose) and starts again from there. Your saves and the shader
+  cache stay in the launcher's own folder under `AppData`, not in the install folder. Started from
+  inside the zip without extracting it, it asks you to extract the whole archive first.
+
+Either way you end with the same install, and what follows is the same.
+
+On its first start the launcher:
+
+- **finds the game folder by itself**: it looks for `game_scarlett_master.exe` in your Documents, Desktop, Downloads
+  and Games folders and in the Games, XboxGames and Program Files folders and the root of every drive, a few levels
+  down. If it does not find it, choose the folder yourself;
+- **offers to create shortcuts**: `LimberDev.lnk` on the Desktop and in the Start menu (also in *Settings*, *Game &
+  Paths*);
+- **prepares the shaders before the first game**. This step is required: `limberdev.exe` translates the game's shaders
+  and compiles every pipeline of the list shipped with it (`pipeline-recipes.bin`) before the game starts, with a
+  progress bar under PLAY. It can take about 30 minutes on a mid-range card. Measured with an empty cache: about 22 minutes on an RTX 3090 with an
+  i9-13900K, about 92 minutes on an RTX 4060 with a 6-core Ryzen 5 3600. The time depends mostly on the processor: let it finish, it
+  is not stuck. It is
+  done once, and again after a graphics driver update (compiled pipelines are kept per driver) or a LimberDev update
+  that changes the shaders; later starts take seconds. What the game meets while playing that the list did not hold
+  is made at the next start. How the list works: [docs/pipeline-recipes.md](docs/pipeline-recipes.md);
+
+and then **keeps itself up to date**: at each start it looks for a newer version and offers it; one click downloads
+`limberdev-win64.zip`, checks it against the release's SHA-256 and installs it, `limberdev.exe` and the launcher together.
+Your saves, settings and caches are kept. Releases are available on [GitHub](https://github.com/rxmanocontact-del/LimberDev-main/releases).
+version is offered only when both have it with the same SHA-256; when one of them cannot be reached, the other is enough.
+
+### The launcher
+
+Six pages, in the order of the top bar:
+
+- **Play.** PLAY starts the game, after the shader preparation when one is due. The page shows that preparation's
+  progress and a quick choice of the main settings, with a button for those recommended for this PC (applied only when
+  you click it); *Settings* says beside the rows what is advised.
+- **Benchmark.** Drives the same course in the game and compares the frame rates and frame times of your runs
+  ([launcher/README.md](launcher/README.md)).
+- **PC Setup.** Checks this PC and says what to change: the graphics card and its driver, the preset recommended for
+  its video memory (the table above), NVIDIA's shader heap for `limberdev.exe` (at the driver's default 512 MiB the
+  game fills it and the card is reset, `0x887A0005`; raising it needs an administrator prompt), the card Windows
+  gives `limberdev.exe` on a PC with two, hardware-accelerated GPU scheduling, the page file, free memory and disk,
+  overlays and controller tools that get in the way, and the game's files. A fix is applied when you click it (or
+  *Fix all*); nothing is changed without that click. The page also shows the state of the shaders (*Compile now*),
+  installs the runtime files the chosen settings need, copies your story saves over from another LimberDev install on
+  this PC or from the copy the game makes before an online game (your current saves are backed up first, never
+  deleted), and exports the logs for a bug report.
+- **Settings.** The game's options and the launcher's own:
+  - **Upscaling:** DLSS (NVIDIA RTX), FSR (every card) or DittoSR, its quality mode and sharpening, and for DLSS
+    its model preset;
+  - **Frame generation:** off or 2x to 6x, with DLSS, FSR, MVFG, DittoSR or XeFG making the frames (XeFG 2x only
+    off Intel Arc cards), MFG Unlocker for DLSS frame generation on RTX 20 and 30 cards, and NVIDIA Reflex;
+  - **DLSS 5 (Neural Rendering)**, GeForce RTX 50 only, **off by default**: it needs NVIDIA's `nvngx_dlssnr.dll`,
+    which the launcher downloads only when you click *Download*, from NVIDIA's RTX Remix 1.6.1 release (188 MB
+    downloaded, 254 MB kept), and checks by size, SHA-256 and NVIDIA's signature. It has not been tested with frame
+    generation yet;
+  - graphics, display and ray tracing options, the language (English, French, Spanish, Portuguese, German,
+    Russian), the folders (game, `limberdev.exe`, data, cache), *Skip the opening film*, the look of the launcher, and
+    *Clear shader cache*.
+
+  The NVIDIA, AMD and Intel files these options need (DLSS, FidelityFX, XeSS, Streamline...) are not in the
+  repository: the launcher downloads each from its publisher's own release when it is needed, and checks every file
+  against a SHA-256 pinned in the launcher before it is kept.
+- **Mods.** A catalogue of third-party mods kept by the project: install, update and remove each with a click. Every
+  file comes from the mod's official release and is checked against the SHA-256 in LimberDev's list before anything is
+  written; a mod whose files have not been checked yet is listed as *not installable yet*, with the reason, and one that
+  nobody of the project has tried says so before it is installed. *Remove* deletes only the files the
+  launcher wrote. Mods are other people's programs and run inside the game with your rights: install only those you
+  trust. `limberdev.exe` loads every `.dll` and `.asi` of its mods folder at start (`LIMBERDEV_NO_MODS=1` turns that
+  off); Lua mods are described in [docs/lua-modding.md](docs/lua-modding.md).
+- **Log.** The output of the game and of the shader preparation as it comes, filtered by errors, game or
+  shaders, and copied in one click for a bug report.
+
+### In the game
+
+- **F1** (or on a pad View + Menu, or LB + RB + View; on a PlayStation pad Create + Options, or L1 + R1 + Create, Create
+  being Share on a DualShock 4): the settings menu, over the game. Its *Colours* tab has ready-made styles for the
+  picture; **C** held there (LT on a pad) shows it without them. Its *Keys* tab lists every key, and a key is changed
+  there. View is kept from the game for 0.1 s, the time for Menu (or LB + RB) to join it: View first, then Menu
+  within 0.1 s, opens F1 without the map behind it. Otherwise View reaches the game 0.1 s late and stays down for as
+  long as it is held; a short press is handed back for about 0.15 s. On a PlayStation pad the same goes for Create
+  and for the touchpad click (which is View too). Menu first, then View: the game gets Menu at once, as before, and
+  may open its pause menu behind F1.
+- **F3**: under the game's own bars, the frame rate, then the panel (what holds the frame rate, frame times, memory,
+  the upscaler and frame generation in use), then nothing. The next start shows what it was left at.
+- **F4** (or on a pad LB + RB held, then Menu held about 0.4 s; L1 + R1, then Options held on a PlayStation pad):
+  the trainer menu, single player only ([docs/mod-menu.md](docs/mod-menu.md)). A short press of Menu stays the
+  game's pause. It is off by default: turn on *Trainer menu (F4)* in F1 (*Display*) or in the launcher
+  (*Game & Paths*).
+- A mod that uses F4, or F7 (the first-person view), can have it: F1 → *Keys* → *Function keys* gives ours another key
+  from F2 to F12, or none.
+- **Alt+Enter**: borderless window on or off.
+
+None of these pad combinations uses RB with the d-pad: players reported that the game switches the character with it.
+
+The title first shows its idle screen, which can look like a plain grey screen: press **Enter** (keyboard) or
+**Start** / **A** (pad) to go on. Keyboard, mouse and pads: [docs/controls-and-input.md](docs/controls-and-input.md).
+
+When something goes wrong: [docs/troubleshooting-and-crashes.md](docs/troubleshooting-and-crashes.md) (exit codes
+and what to do), [docs/faq.md](docs/faq.md), and PC Setup's *Export logs* for a bug report. Check the zip before
+sharing it: it must not hold game files.
+
+### Coming from the earlier launcher
+
+Version 2 has a new launcher. **Install it once**, as above: the earlier launcher does not update to version 2, and
+it is not updated any more. Then:
+
+- your story saves: the new launcher looks for them the first time it opens, and lists what it finds with its folder
+  (or pick the earlier install's folder). Later, the line about your save under *PLAY* opens the same list. They are
+  copied over, your current ones kept apart first;
+- expect the shader preparation on the first start of version 2, as on any new install;
+- remove the earlier launcher from Windows' installed apps when you no longer need it.
+
+### Without the launcher
+
+`limberdev.exe` runs without the launcher. Without it you choose the folders yourself, nothing updates itself, and the
+NVIDIA, AMD and Intel files the launcher downloads (DLSS, FidelityFX, XeSS...) are not there unless you put them in
+place yourself ([docs/environment-variables.md](docs/environment-variables.md) names the folders, for example
+`LIMBERDEV_DLSS_PATH`).
+
+#### Already built: the release archive
+
+1. Download **`limberdev-win64.zip`** from the
+   repository's releases page and extract it into a folder of its
+   own. Besides the launcher it holds `limberdev.exe`, `pipeline-recipes.bin` (the shipped pipeline list)
+   and Microsoft's Visual C++ runtime DLLs (`vcruntime140.dll`, `vcruntime140_1.dll`,
+   `msvcp140.dll`), which must stay beside `limberdev.exe`. Without the launcher you can ignore `limberdev-launcher.exe`.
+2. Prepare the shaders, once (this is the step the launcher runs before the first game; see above for its length):
+
+   ```powershell
+   .\limberdev.exe first-start "D:\path\to\your\game\game_scarlett_master.exe"
+   ```
+
+   It translates the game's shaders and compiles every pipeline of `pipeline-recipes.bin`. If you skip it, `run`
+   does it by itself before the title whenever it is due.
+3. Start the game:
+
+   ```powershell
+   .\limberdev.exe run "D:\path\to\your\game\game_scarlett_master.exe" --execute --console series-x
+   ```
+
+   `--console series-s` picks the lighter profile (the table under [What you need](#what-you-need)); `--` ends
+   `limberdev.exe`'s options and passes what follows to the game, for example `-- -skipToIIS` to skip the intro
+   movies as the launcher's option does. Caches and saves go to `%LOCALAPPDATA%\limberdev\cache` and
+   `%LOCALAPPDATA%\limberdev\data` unless `LIMBERDEV_CACHE_DIR` and `LIMBERDEV_DATA_DIR` say otherwise; `limberdev.exe
+   config` shows the folders in use. Every subcommand and switch: [docs/environment-variables.md](docs/environment-variables.md).
+
+#### From source
+
+Take the **Source code** archive (zip or tar.gz) the releases page attaches to each release, or clone the repository.
+Those archives hold the repository's files only; the repository has no Git submodules, so nothing else needs
+fetching. With the toolchain of [`rust-toolchain.toml`](rust-toolchain.toml) (rustup installs it by itself) and
+Visual Studio 2022 Build Tools with *Desktop development with C++*, from the repository root:
 
 ```powershell
-.\LimberDev.exe --help
-.\LimberDev.exe config
+git clone <address of this repository> limberdev
+cd limberdev
+cargo build --release --locked -p limberdev          # target\release\limberdev.exe
 ```
 
-The installed build's help lists available arguments. The configuration command lets you identify the data and cache paths used when launching the executable directly.
+The build also compiles the replacement shaders of [`shaders/replace`](shaders/replace) into
+`target\shader-replace` (which `target\release\limberdev.exe` reads, as a release's reads the `shader-replace` beside it;
+`LIMBERDEV_SHADER_REPLACE=0` reads none), and the first start
+finds `pipeline-recipes.bin` at the root of the source tree it was built from. Then run `first-start` and `run` as
+above with `target\release\limberdev.exe`. `cargo build --profile diag -p limberdev --features diagnostics` builds the
+diagnostics variant (debug-level logs, frame capture).
 
-### Prepare shaders
-
-```powershell
-.\LimberDev.exe prepare-shaders "C:\Games\MyGame" --prepare-mode full
-```
-
-This example requests full preparation. Review the output and exit code. If the game is in another folder, provide its actual path. Available modes and preparation coverage depend on the build.
-
-### Start a session
+The launcher is a Tauri 2 app in [`launcher/`](launcher/) (Svelte front end, Rust back end in `launcher/src-tauri`,
+its own Cargo project), built with Node.js and pnpm:
 
 ```powershell
-.\LimberDev.exe run "C:\Games\MyGame\game_scarlett_master.exe" --execute --console series-s
-```
-
-Use a path from your installation. The profile option in this example selects Series S. Consult the help for the options and profiles supported by your version.
-
-## Building from source
-
-The repository contains a Rust workspace and a desktop interface built with Tauri. Building requires the tools specified by the project configuration files and the dependencies for your platform.
-
-### Set up the development environment
-
-On Windows, install the C++ build tools required by the MSVC target, along with Rust through its toolchain manager. The `rust-toolchain.toml` file defines the version used by the workspace.
-
-The interface uses Node.js and pnpm. Check `launcher/package.json` and the lockfile for the scripts and dependencies of the current version. Use versions compatible with the project for reproducible results.
-
-Open a terminal at the source root. Check that the tools run before starting a lengthy build.
-
-```powershell
-rustc --version
-cargo --version
-node --version
-pnpm --version
-```
-
-### Build and check
-
-Cargo manages the workspace dependencies. For an initial check, run the following commands from the root.
-
-```powershell
-cargo check --locked
-cargo test --locked
-```
-
-Some tests need additional components or GPU capabilities. Consult the development documentation if a test requires specific setup. Review results and skipped tests before considering the build verified.
-
-### Launcher interface
-
-The `launcher` folder contains the frontend and Tauri backend. From that folder, install the locked dependencies and run the interface scripts.
-
-```powershell
-Set-Location .\launcher
+cd launcher
 pnpm install --frozen-lockfile
-pnpm test
-pnpm build
-Set-Location ..
+pnpm tauri build                                   # launcher\src-tauri\target\release\LimberDevLauncher.exe
 ```
 
-Building the frontend generates the interface assets. To validate the backend and integrated checks as well, use the project verification script from the root.
+`pnpm dev:mock` runs its front end in a browser with a mock back end. The folders and the first start are described
+in [docs/setup-and-quickstart.md](docs/setup-and-quickstart.md), how the pieces fit together in
+[docs/architecture.md](docs/architecture.md), and the index of the documentation is [docs/README.md](docs/README.md).
 
-```powershell
-.\scripts\check.ps1 -Scope Launcher
-```
+## Known problems
 
-## Code organization
+- **The frame rate** is below the goal of a steady 30 frames a second ([above](#where-it-stands)).
+- **The first start is long**, and it comes back after a graphics driver update or a LimberDev update that changes the
+  shaders. A pipeline the shipped list does not hold is made in the game the first time it is met, which can stutter
+  once; it is made before the game at the next start
+  ([troubleshooting](docs/troubleshooting-and-crashes.md), [pipeline list](docs/pipeline-recipes.md)).
+- **NVIDIA cards are reset (`0x887A0005`) when the driver's shader heap for `limberdev.exe` is left at its default**
+  512 MiB: PC Setup raises it when you click its fix (an administrator prompt) ([troubleshooting](docs/troubleshooting-and-crashes.md)).
+- **Cards under 10 GB**: green or red fringes along water edges, or coloured blocks in Focus on the Series S profile,
+  can come from the memory shared between the title's render targets there; `LIMBERDEV_ALIAS_SHARE=0` turns that
+  sharing off, at the cost of video memory ([troubleshooting](docs/troubleshooting-and-crashes.md)).
+- **DLSS 5 (Neural Rendering)** has not been tested with frame generation. Turning it on in the middle of a game
+  freezes the picture once, for 0.15 to 1.9 s (measured on an RTX 5090).
+- **Cards other than NVIDIA GeForce RTX** are not what LimberDev is tuned and tested on; the launcher's PC Setup page
+  warns on them.
 
-The main folders separate the application, libraries, interface, and supporting tools. Some internal package names are retained for compatibility with workspace paths and dependencies.
+## How it fits together
 
-| Path | Contents |
-| --- | --- |
-| `apps/` | Applications and runtime entry points. |
-| `crates/` | Loading, services, formats, graphics, and other libraries. |
-| `launcher/` | Desktop interface and communication with the main process. |
-| `shaders/` | Sources and replacement resources for graphics work. |
-| `scripts/` | Verification, preparation, and packaging. |
-| `docs/` | User guides, development notes, and technical analysis. |
-| `linux/` | Tools and documentation for experimental Linux execution. |
-| `native/` | Components for the experimental native renderer. |
-| `third-party/` | Materials and notices for third-party components. |
+| Piece | What it does | Where |
+|---|---|---|
+| LimberDev launcher | installs, sets up, updates and starts the game: the Play, PC Setup, Settings, Mods, Benchmark and Log pages (Tauri 2, Svelte front end, Rust back end) | [`launcher/`](launcher/) |
+| `limberdev.exe` | the command-line front end: `first-start`, `run`, `warm`, `config`, `nv-profile`, `zip-logs` and the others | [`apps/limberdev`](apps/limberdev) |
+| Loader | maps the game's executable, runs its code natively and emulates the console processor's instructions a PC may lack | [`crates/limberdev-loader`](crates/limberdev-loader) |
+| Shader translator | turns the game's Xbox Series shader containers into DXIL for the PC's graphics card | [`crates/limberdev-shader`](crates/limberdev-shader) |
+| Direct3D 12 renderer | the console's graphics objects, command lists and GPU memory on Direct3D 12; pipelines and their cache, upscalers and frame generation, the overlays | [`crates/limberdev-gpu`](crates/limberdev-gpu) |
+| System layer | the console's system software reimplemented, the F1 settings menu and its files | [`crates/limberdev-hle`](crates/limberdev-hle) |
 
-## Testing and development
+[docs/architecture.md](docs/architecture.md) describes each piece and how they talk to each other.
 
-The project includes checks for different areas. Start with the one that covers the modified behavior and expand verification when a change affects multiple layers.
+## Want to help?
 
-```powershell
-.\scripts\check.ps1 -Scope Runtime
-.\scripts\check.ps1 -Scope Launcher
-.\scripts\check.ps1
-```
+The biggest open piece is **the frame rate**: a steady 30 frames a second is the goal ([above](#where-it-stands)),
+then the [known problems](#known-problems).
 
-The first command focuses on the runtime. The second verifies the interface and its integration. Without an explicit scope, the script runs the complete set of checks appropriate for the local environment.
+Pull requests go to [github.com/rxmanocontact-del/LimberDev-main](https://github.com/rxmanocontact-del/LimberDev-main) only, on `main`.
 
-## Frequently asked questions
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first (the rules, the claim before a pull request, the tests to run), and
+[AGENTS.md](AGENTS.md) before letting a coding agent work on the repository. Never attach game files, extracted
+assets, generated shaders, or logs and screenshots that quote them to issues or pull requests.
 
-### Does the repository include the game?
+## The people behind LimberDev
 
-No. You need your own compatible copy of the title. Game files and personal saves are outside the project distribution.
+LimberDev 2 was made by a small team, on their own PCs and in their own time:
 
-### Can I change graphics settings while playing?
+- **OreoFR**: maintainer, the releases, the launcher and the Direct3D 12 work.
+- **MoonEyes**: maintainer, the translator and the runtime, and the reviews that keep both honest.
+- **Enlighted** (underlight3d): tests and measurements on RTX 3090 and RTX 5070 Ti, first starts and pipeline lists.
+- **Tweek**: reviews, the release checks, tests on RTX 5090 and launcher work.
+- **TheGeogeo**: Direct3D 12 performance work.
+- **Vayko**: reviews.
 
-The in-game settings menu supports changes to several options. Some settings take effect immediately, while others require a restart. Check the description of the setting and verify the effective value after restarting.
+Thank you as well to everyone who contributed to LimberDev and to LimberDev 1, whose work this version stands on, to the
+players who tested it and sent us their reports, and to the projects listed below.
 
-### Why does the first launch take longer?
+## Credits
 
-Shader translation and pipeline preparation can require additional work on the first run. Later launches may reuse compatible cached data. Check the preparation status and available disk space if the process takes longer than expected.
+- **[larpcity/larp](https://github.com/larpcity/larp)** (GPL-3.0-or-later), by gamingwithhomie and contributors: the base of LimberDev's layer, used with its maintainer's written agreement.
+- **[XCL](https://github.com/xcl-dev/xcl)** (GPL-2.0-only), by ivall and the XCL team: the console CPU's instruction decoder and emulation, and its Direct3D 12 work.
+- **[skuza-oss/vodka](https://github.com/skuza-oss/vodka)** (GPL-3.0-or-later), many fixes and improvements.
+- **[GTA VI NativeDB from ScriptHook VI](https://github.com/modpapi/scripthook-vi)** (CC BY 4.0), by modpapi: names and natives of the F4 menu.
+- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT), by Ethan Aldrich: places, free flight and super jump of the F4 menu.
+- **[MrEikka/jaxe](https://github.com/MrEikka/jaxe)** (GPL-3.0), by MrEikka: Intel XeSS frame generation.
+- [VIctory](https://github.com/Marvisak/VIctory) by Marvisak and contributors, and its forks.
+- [Darner](https://git.gtahub.st/TrustNo1/Darner) by TrustNo1 (GPL-3.0-or-later).
+- Suspect (GPL-3.0), by DKSuspect.
+- clancy-larp (GPL-3.0-or-later), by ka1qux.
+- [EngineHook](https://git.gtahub.st/system/EngineHook-archive) (GPL-3.0-or-later), by the EngineHook authors: repairs of the title's scripts.
+- **[Vodka Continued](https://git.gtahub.st/ClemEsBot1/vodka-continued)** (GPL-3.0-or-later), by ClemEsBot1 and contributors.
+- [Tequila](https://github.com/recompdev/tequila) by recompdev, [larp-more-better](https://github.com/larp-more-better/larp-more-better), [Coroq](https://git.gtahub.st/InternalEXE/coroq), [Ravana](https://github.com/iamsandakelum/ravana), [yotikz](https://github.com/Kosko4578/yotikz), PengVIn, WingVIn, KittenSX and Hustler (GPL-3.0-or-later).
+- [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) (MIT), by joeplenty: the base of the online play.
+- [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (MIT) and AMD's [D3D12 Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator) (MIT).
+- The files the launcher downloads (Agility SDK, DLSS, Streamline, FidelityFX, XeSS, SDL3…) come from their publishers' own releases, under their own licences.
 
-### Where are my saves stored?
+The third-party notices inside the files are kept. What each project contributed, file by file: [docs/credits.md](docs/credits.md).
 
-Open **Saves** or the launcher's folder settings to find the active location. Portable installations and custom paths can change where data is stored. Back up the folder before switching locations or importing saves.
-
-### Why is a graphics option unavailable?
-
-Check the active GPU, driver, installed runtimes, and selected renderer. Some features require specific hardware capabilities or operating system versions. The system page and logs may provide additional information about unavailable components.
-
-### How should I compare performance?
-
-Use the same scene, resolution, profile, and frame generation setting for both runs. Repeat the test and compare frame times as well as average FPS. Include your system configuration when sharing results.
-
-### How do I report an issue?
-
-Use the repository listed below. Include the project version, relevant hardware and settings, steps to reproduce the problem, and a reviewed log excerpt. Remove personal paths and other private information before sharing the report.
+Grand Theft Auto and all related names are trademarks of their owners. This project is not affiliated with or
+endorsed by them.
 
 ## License
 
-The project code is distributed under GPL-3.0-or-later. See `LICENSE` for the complete terms. Third-party components retain their own licenses and attribution notices.
+GPL-3.0-or-later, as the source it is based on: see [LICENSE](LICENSE).
 
-If you redistribute a modified version, review the applicable license obligations and retain required notices. Third-party names and marks belong to their respective owners.
-
-## Repository
-
-[LimberDev on GitHub](https://github.com/rxmanocontact-del/LimberDev-main)
+<!-- PortWatch verification: portwatch-verify-z0oystngcqao -->

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="737" viewBox="0 0 1040 737">
+  <defs>
+    <linearGradient id="sunset" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#087ce7"/>
+      <stop offset=".36" stop-color="#7953ce"/>
+      <stop offset=".65" stop-color="#e630a0"/>
+      <stop offset="1" stop-color="#ff8138"/>
+    </linearGradient>
+    <path id="letter" fill-rule="evenodd" d="M 92,624 C 155,600 224,578 291,553 C 345,469 397,359 454,248 C 518,123 565,54 622,44 C 677,35 710,72 700,130 C 687,210 609,303 526,371 C 472,416 432,454 409,489 L 355,574 C 506,526 704,467 858,460 C 940,456 994,487 1002,548 C 1006,585 990,607 964,609 C 937,611 921,593 916,568 C 910,541 883,533 837,536 C 657,548 360,633 125,694 C 87,704 58,687 52,658 C 47,642 64,634 92,624 Z M 478,358 C 543,298 627,204 648,132 C 658,99 650,85 630,88 C 599,94 563,150 521,239 C 503,279 489,320 478,358 Z"/>
+    <clipPath id="clip"><use href="#letter"/></clipPath>
+  </defs>
+  <use href="#letter" fill="none" stroke="#210b30" stroke-width="25" stroke-linejoin="round"/>
+  <use href="#letter" fill="url(#sunset)" stroke="#61329c" stroke-width="9" stroke-linejoin="round"/>
+  <g clip-path="url(#clip)" fill="#5a247e" opacity=".34">
+    <path d="M 356,514 Q 379,462 399,426 Q 405,413 412,402 Q 405,448 374,520 Z M 411,406 Q 381,395 352,419 Q 384,414 402,417 Q 374,421 358,446 Q 384,430 404,422 Q 394,445 396,461 Q 409,442 414,421 Q 432,430 444,450 Q 443,425 420,413 Q 444,416 458,432 Q 447,404 418,403 Q 430,386 449,381 Q 422,379 411,406 Z"/>
+  </g>
+</svg>

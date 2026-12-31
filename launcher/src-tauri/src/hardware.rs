@@ -1,354 +1,229 @@
-use serde::{Deserialize, Serialize};
-use std::path::Path;
+use serde::Serialize;
 
-pub(crate) use crate::platform::detect;
-pub(crate) use detect as for_diagnostics;
-
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct AdditionalAdapter {
-    pub gpu: String,
-    pub vram_bytes: usize,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver_version: Option<String>,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Hardware {
+    pub platform: &'static str,
     pub gpu: Option<String>,
-    pub arch: String,
-    pub vendor_id: Option<u32>,
-    pub vram_bytes: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_width: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_height: Option<u32>,
-    /// Whether programs can write straight into the card's memory; `None`: not known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resizable_bar: Option<bool>,
-    pub logical_cores: usize,
-    pub os: String,
-    pub driver: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub driver_version: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) additional_adapters: Vec<AdditionalAdapter>,
-    /// Installed memory modules from SMBIOS; empty when unavailable.
+    /// The card's PCI vendor (0x10de: NVIDIA): what the interface goes by, as a name can be anything.
+    vendor: Option<u32>,
+    /// The series of an NVIDIA card whose name does not say it ([`series`]).
+    series: Option<u32>,
+    vram_bytes: Option<usize>,
+    logical_cores: usize,
+    os: String,
+    /// The display driver's version: NVIDIA's own numbering (572.16) on NVIDIA cards, Windows' user-mode driver
+    /// version (a.b.c.d) on the others.
+    driver: Option<String>,
+    /// The card's vendor and device ids and Windows' user-mode driver version, as the game names the folder of the
+    /// card's pipeline blobs (stats.rs `Card`); not sent to the interface.
     #[serde(skip)]
-    pub(crate) memory_modules: Vec<crate::memory::MemoryModule>,
+    ids: Option<(u32, u32, u64)>,
 }
 
-/// The display size that Ultrawide fills when Resolution is Auto. Without a
-/// requested size the game reads the display it opens on itself, accepting the
-/// range of `auto_res` in larp-ultrawide's options.rs.
-pub(crate) fn ultrawide_display(ultrawide: bool, display: Option<(u32, u32)>) -> Option<(u32, u32)> {
-    display.filter(|(width, height)| {
-        ultrawide && (640..=7680).contains(width) && (360..=4320).contains(height)
-    })
+/// The GeForce RTX series (20 to 50) of an NVIDIA card by its PCI device number, where `name` names no NVIDIA card: some
+/// tools scramble it. The game's ranges (`classify_device` in crates/limberdev-gpu/src/mfg.rs): change both together.
+fn series(name: &str, vendor: u32, device: u32) -> Option<u32> {
+    let name = name.to_ascii_uppercase();
+    if vendor != 0x10de || ["RTX", "GTX", "GEFORCE", "QUADRO", "TITAN", "NVIDIA"].iter().any(|word| name.contains(word)) {
+        return None;
+    }
+    match device {
+        0x2b80..=0x2dff | 0x2f00..=0x2f7f => Some(50),
+        0x2680..=0x28ff => Some(40),
+        0x2200..=0x227f | 0x2400..=0x25ff => Some(30),
+        0x1e00..=0x1f7f => Some(20),
+        _ => None,
+    }
 }
 
-/// `res_x` and `res_y` of the options file Ultrawide reads beside LimberDev.exe, by
-/// the rules of `parse` in larp-ultrawide's options.rs. The game renders at that
-/// size on any display. The file is only read: the game creates it.
-pub(crate) fn ultrawide_size(larp_exe: &Path) -> Option<(u32, u32)> {
-    let text = std::fs::read_to_string(larp_exe.parent()?.join("ultrawide").join("uw-options.ini")).ok()?;
-    let side = |key: &str, low: f64, high: f64| {
-        let value = text.lines().find_map(|line| {
-            let line = line.split("//").next()?.split([';', '#']).next()?;
-            let (name, value) = line.split_once('=')?;
-            let value = value.trim();
-            (name.trim().eq_ignore_ascii_case(key) && !value.is_empty()).then_some(value)
-        })?;
-        value.parse::<f64>().ok().filter(|v| (low..=high).contains(v)).map(|v| v as u32)
+/// The driver version as the card's maker numbers it, from Windows' user-mode driver version.
+pub(crate) fn driver_text(vendor: u32, umd: u64) -> String {
+    if vendor == 0x10de {
+        let (major, minor) = crate::pcsetup::nvidia_version(umd);
+        format!("{major}.{minor:02}")
+    } else {
+        format!("{}.{}.{}.{}", umd >> 48, (umd >> 32) & 0xffff, (umd >> 16) & 0xffff, umd & 0xffff)
+    }
+}
+
+impl Hardware {
+    /// The card's own memory in bytes, when the adapter said.
+    pub fn vram(&self) -> Option<usize> {
+        self.vram_bytes
+    }
+
+    /// Windows' name and version, as the rail shows it.
+    pub fn os(&self) -> &str {
+        &self.os
+    }
+
+    /// The display driver's version, when it could be read.
+    pub fn driver(&self) -> Option<&str> {
+        self.driver.as_deref()
+    }
+
+    /// The card's vendor and device ids and its user-mode driver version, when they could be read.
+    pub fn ids(&self) -> Option<(u32, u32, u64)> {
+        self.ids
+    }
+}
+
+/// The build of Windows; `None` where it is not told.
+#[cfg(windows)]
+pub fn windows_build() -> Option<u32> {
+    version().map(|version| version.dwBuildNumber)
+}
+
+#[cfg(not(windows))]
+pub fn windows_build() -> Option<u32> {
+    None
+}
+
+#[cfg(windows)]
+fn version() -> Option<windows::Win32::System::SystemInformation::OSVERSIONINFOW> {
+    use windows::{Wdk::System::SystemServices::RtlGetVersion, Win32::System::SystemInformation::OSVERSIONINFOW};
+    let mut version = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
+    // SAFETY: ntdll fills the sized version structure.
+    unsafe { RtlGetVersion(&mut version) }.is_ok().then_some(version)
+}
+
+#[cfg(windows)]
+pub fn detect() -> Hardware {
+    use windows::{
+        Win32::{
+            Graphics::Dxgi::{
+                CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
+                DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IDXGIAdapter1, IDXGIDevice, IDXGIFactory1,
+                IDXGIFactory6,
+            },
+        },
+        core::Interface,
     };
-    side("res_x", 640.0, 7680.0).zip(side("res_y", 360.0, 4320.0))
-}
 
-/// The output size of an Auto resolution, matching outputSize in controls.ts.
-/// `fixed` is the size from `ultrawide_size`.
-pub(crate) fn auto_output(
-    console: &str,
-    ultrawide: bool,
-    fixed: Option<(u32, u32)>,
-    display: Option<(u32, u32)>,
-) -> String {
-    match fixed.filter(|_| ultrawide).or_else(|| ultrawide_display(ultrawide, display)) {
-        Some((width, height)) => format!("{width}x{height}"),
-        None => default_resolution(console, display).into(),
-    }
-}
-
-// Keep the ordering policy in sync with outputSize in controls.ts.
-pub(crate) fn default_resolution(console: &str, display: Option<(u32, u32)>) -> &'static str {
-    let x = console == "series-x";
-    let Some((width, height)) = display else {
-        return if x { "3840x2160" } else { "1920x1080" };
+    // DXGI fills the adapter descriptor.
+    let adapter = unsafe {
+        CreateDXGIFactory1::<IDXGIFactory1>()
+            .ok()
+            .and_then(|factory| {
+                let preferred = factory.cast::<IDXGIFactory6>().ok();
+                (0..)
+                    .map_while(|index| {
+                        preferred
+                            .as_ref()
+                            .map_or_else(
+                                || factory.EnumAdapters1(index),
+                                |factory| {
+                                    factory.EnumAdapterByGpuPreference::<IDXGIAdapter1>(
+                                        index,
+                                        DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                    )
+                                },
+                            )
+                            .ok()
+                    })
+                    .filter_map(|adapter| adapter.GetDesc1().ok().map(|desc| (adapter, desc)))
+                    .find(|(_, desc)| desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+            })
     };
-    let cap = if x { 3840 * 2400 } else { 2560 * 1440 };
-    // New presets are manual-only until their Auto budgets are verified.
-    const AUTO_SIZES: [&str; 11] = [
-        "3840x2400", "3840x2160", "3440x1440", "2560x1600", "2560x1440", "1920x1200",
-        "1920x1080", "1680x1050", "1664x936", "1280x800", "1280x720",
-    ];
-    crate::settings::SETTINGS
-        .iter()
-        .find(|def| def.key == "resolution")
-        .unwrap()
-        .choices
-        .iter()
-        .filter(|choice| AUTO_SIZES.contains(&choice.text))
-        .filter_map(|choice| {
-            let (w, h) = choice.text.split_once('x')?;
-            let (w, h) = (w.parse::<u32>().ok()?, h.parse::<u32>().ok()?);
-            let same_aspect = u64::from(w) * u64::from(height) == u64::from(h) * u64::from(width);
-            (w <= width && h <= height && w * h <= cap).then_some(((same_aspect, w * h), choice.text))
-        })
-        .max_by_key(|&(rank, _)| rank)
-        .map_or("1280x720", |(_, size)| size)
-}
-
-#[test]
-fn auto_resolution_respects_display_aspect_and_console_budget() {
-    for (display, s, x) in [
-        (None, "1920x1080", "3840x2160"),
-        (Some((3840, 2400)), "1920x1200", "3840x2400"),
-        (Some((3840, 2160)), "2560x1440", "3840x2160"),
-        (Some((3440, 1440)), "2560x1440", "3440x1440"),
-        (Some((2880, 1800)), "1920x1200", "2560x1600"),
-        (Some((5120, 2160)), "2560x1440", "3840x2160"),
-        (Some((5120, 1440)), "2560x1440", "3440x1440"),
-        (Some((3840, 1600)), "2560x1440", "3440x1440"),
-        (Some((3840, 1080)), "1920x1080", "1920x1080"),
-        (Some((2880, 1920)), "2560x1440", "2560x1600"),
-        (Some((2560, 1080)), "1920x1080", "1920x1080"),
-        (Some((2160, 1440)), "1920x1200", "1920x1200"),
-        (Some((1600, 1200)), "1280x800", "1280x800"),
-        (Some((1600, 900)), "1280x720", "1280x720"),
-        (Some((1440, 1080)), "1280x800", "1280x800"),
-        (Some((1440, 900)), "1280x800", "1280x800"),
-        (Some((1280, 960)), "1280x800", "1280x800"),
-        (Some((1366, 768)), "1280x720", "1280x720"),
-        (Some((1024, 600)), "1280x720", "1280x720"),
-    ] {
-        assert_eq!(default_resolution("series-s", display), s);
-        assert_eq!(default_resolution("series-x", display), x);
-        assert_eq!(auto_output("series-s", false, None, display), s);
-        assert_eq!(auto_output("series-x", false, None, display), x);
+    // The user-mode driver version DXGI reports for the device interface.
+    let umd = adapter.as_ref().and_then(|(adapter, _)| {
+        unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) }
+            .ok()
+            .map(|umd| umd as u64)
+    });
+    let adapter = adapter.map(|(_, desc)| desc);
+    let driver = adapter.as_ref().zip(umd).map(|(desc, umd)| driver_text(desc.VendorId, umd));
+    let ids = adapter.as_ref().zip(umd).map(|(desc, umd)| (desc.VendorId, desc.DeviceId, umd));
+    let os = if let Some(version) = version() {
+        let name = if version.dwBuildNumber >= 22000 {
+            "Windows 11"
+        } else {
+            "Windows"
+        };
+        format!(
+            "{name} · {}.{}.{}",
+            version.dwMajorVersion, version.dwMinorVersion, version.dwBuildNumber
+        )
+    } else {
+        "Windows".into()
+    };
+    let gpu = adapter.as_ref().map(|desc| {
+        String::from_utf16_lossy(&desc.Description)
+            .trim_end_matches('\0')
+            .to_owned()
+    });
+    Hardware {
+        platform: std::env::consts::OS,
+        series: adapter
+            .as_ref()
+            .and_then(|desc| series(gpu.as_deref().unwrap_or_default(), desc.VendorId, desc.DeviceId)),
+        gpu,
+        vendor: adapter.as_ref().map(|desc| desc.VendorId),
+        vram_bytes: adapter.map(|desc| desc.DedicatedVideoMemory),
+        logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
+        os,
+        driver,
+        ids,
     }
 }
 
-#[test]
-fn auto_ultrawide_output_is_the_display_size() {
-    for console in ["series-s", "series-x"] {
-        for (w, h) in [(3840, 1600), (5120, 2160), (5120, 1440), (3440, 1440), (2560, 1080), (1920, 1080)] {
-            assert_eq!(auto_output(console, true, None, Some((w, h))), format!("{w}x{h}"));
+#[cfg(target_os = "linux")]
+pub fn detect() -> Hardware {
+    let gpus = crate::linux::detect_gpus();
+    let primary = gpus.into_iter().next();
+    let (gpu, vendor, series, vram_bytes, driver, ids) = match primary {
+        Some(card) => {
+            let s = self::series(&card.name, card.vendor, card.device);
+            let ids = (card.vendor != 0).then_some((card.vendor, card.device, card.driver_id));
+            (Some(card.name), Some(card.vendor), s, card.vram_bytes, card.driver, ids)
         }
-        // The game leaves these to the standard choice as well.
-        for display in [None, Some((7681, 2160)), Some((5120, 4321)), Some((639, 360)), Some((640, 359))] {
-            assert_eq!(auto_output(console, true, None, display), default_resolution(console, display));
-        }
-    }
-    for (display, s, x) in [
-        ((3840, 1600), "2560x1440", "3440x1440"),
-        ((5120, 2160), "2560x1440", "3840x2160"),
-        ((2560, 1080), "1920x1080", "1920x1080"),
-    ] {
-        assert_eq!(auto_output("series-s", false, None, Some(display)), s);
-        assert_eq!(auto_output("series-x", false, None, Some(display)), x);
-    }
-}
-
-#[test]
-fn a_fixed_ultrawide_size_wins_over_the_display() {
-    let dir = tempfile::tempdir().unwrap();
-    let exe = dir.path().join("LimberDev.exe");
-    let ini = dir.path().join("ultrawide").join("uw-options.ini");
-    assert_eq!(ultrawide_size(&exe), None);
-    assert!(!ini.exists() && !ini.parent().unwrap().exists());
-    std::fs::create_dir(ini.parent().unwrap()).unwrap();
-    for (text, size) in [
-        ("auto_res = true\nres_x = 2176\nres_y = 1224\n", Some((2176, 1224))),
-        ("RES_X=2176 // wide\n; res_y = 900\nres_y =\nres_y = 1224 # high\n", Some((2176, 1224))),
-        ("res_x = 640\nres_y = 4320", Some((640, 4320))),
-        ("res_x =\nres_y =\n", None),
-        ("res_x = 2176\nres_y =\n", None),
-        ("// res_x = 2176\nres_y = 1224\n", None),
-        ("res_x = 2176\nres_y = 4321\n", None),
-        ("res_x = 639\nres_y = 1224\n", None),
-        ("res_x = wide\nres_y = 1224\n", None),
-    ] {
-        std::fs::write(&ini, text).unwrap();
-        assert_eq!(ultrawide_size(&exe), size, "{text}");
-        for console in ["series-s", "series-x"] {
-            for display in [Some((3840, 2160)), Some((7681, 2160)), None] {
-                let shown = auto_output(console, true, None, display);
-                let expected = size.map_or(shown, |(w, h)| format!("{w}x{h}"));
-                assert_eq!(auto_output(console, true, size, display), expected);
-                assert_eq!(auto_output(console, false, size, display), default_resolution(console, display));
-            }
-        }
-        assert_eq!(std::fs::read_to_string(&ini).unwrap(), text);
+        None => (None, None, None, None, None, None),
+    };
+    Hardware {
+        platform: std::env::consts::OS,
+        gpu,
+        vendor,
+        series,
+        vram_bytes,
+        logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
+        os: crate::linux::detect_os(),
+        driver,
+        ids,
     }
 }
 
-pub(crate) fn architecture(name: Option<&str>) -> String {
-    adapter_family(name.unwrap_or_default()).into()
-}
-
-// Keep this classifier in sync with larp-gpu's overlay/advisor.rs.
-fn adapter_family(adapter: &str) -> &'static str {
-    let lower = adapter.trim_end_matches('\0').to_ascii_lowercase();
-    // Workstation model numbers overlap multiple GeForce generations.
-    if lower.contains("rtx") {
-        for word in lower.split_ascii_whitespace() {
-            match word {
-                "blackwell" => return "blackwell",
-                "ada" => return "ada",
-                "quadro" => return "turing",
-                _ => {}
-            }
-        }
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn detect() -> Hardware {
+    Hardware {
+        platform: std::env::consts::OS,
+        gpu: None,
+        vendor: None,
+        series: None,
+        vram_bytes: None,
+        logical_cores: std::thread::available_parallelism().map_or(1, usize::from),
+        os: std::env::consts::OS.to_owned(),
+        driver: None,
+        ids: None,
     }
-    if let Some((_, suffix)) = lower.split_once("rx") {
-        let model = suffix.trim_start().as_bytes();
-        if model.iter().take_while(|b| b.is_ascii_digit()).count() == 4 {
-            return match model[0] {
-                b'6' => "rdna2",
-                b'7' => "rdna3",
-                b'9' => "rdna4",
-                _ => "unknown",
-            };
-        }
-    }
-    let name = lower.replace(' ', "");
-    for (model, arch) in [
-        ("titanrtx", "turing"),
-        ("rtxa", "ampere"),
-        ("rtx2050", "ampere"),
-        ("rtx20", "turing"),
-        ("gtx16", "turing"),
-        ("rtx30", "ampere"),
-        ("rtx40", "ada"),
-        ("rtx50", "blackwell"),
-        ("intel(r)arc", "arc"),
-        ("intelarc", "arc"),
-    ] {
-        if name.contains(model) {
-            return arch;
-        }
-    }
-    "unknown"
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The overlay has its own copy, because the launcher does not link the
-    /// runtime. A new card added to one must be added to the other.
     #[test]
-    fn card_families_match_the_overlay() {
-        fn body<'a>(source: &'a str, name: &str) -> Vec<&'a str> {
-            let start = source.find(&format!("fn {name}(adapter: &str)")).expect(name);
-            let body = &source[source[start..].find('{').unwrap() + start..];
-            body.lines().take_while(|line| *line != "}").collect()
-        }
-        let ours = body(include_str!("hardware.rs"), "adapter_family");
-        let overlay = body(include_str!("../../../crates/larp-gpu/src/overlay/advisor.rs"), "architecture");
-        assert!(ours.len() > 30);
-        assert_eq!(ours, overlay);
-    }
-
-    #[test]
-    fn hardware_json_round_trips_with_and_without_driver_version() {
-        let mut json = serde_json::json!({
-            "gpu": "RTX 3070", "arch": "ampere", "vendorId": 0x10de,
-            "vramBytes": 8589934592u64, "logicalCores": 8, "os": "Windows",
-            "driver": "572.42",
-        });
-        let old: Hardware = serde_json::from_value(json.clone()).unwrap();
-        assert!(old.driver_version.is_none());
-        assert_eq!(serde_json::to_value(old).unwrap(), json);
-
-        json["driverVersion"] = "32.0.15.7242 (NVIDIA 572.42)".into();
-        json["additionalAdapters"] = serde_json::json!([
-            {"gpu": "Intel Arc", "vramBytes": 0, "driverVersion": "32.0.101.6559"},
-            {"gpu": "Other", "vramBytes": 1024},
-        ]);
-        let current: Hardware = serde_json::from_value(json.clone()).unwrap();
-        assert_eq!(serde_json::to_value(current).unwrap(), json);
-    }
-
-    #[test]
-    fn adapter_names_identify_only_known_families() {
-        for (name, arch) in [
-            ("GeForce RTX 2080 Ti", "turing"),
-            ("card0 NVIDIA GeForce RTX 3070 Laptop GPU", "ampere"),
-            ("rtx4060ti", "ada"),
-            ("NVIDIA GeForce RTX 5090 D", "blackwell"),
-            ("AMD Radeon RX 6700 XT", "rdna2"),
-            ("Radeon RX 7900XTX", "rdna3"),
-            ("RX 9070 XT", "rdna4"),
-            ("Intel(R) Arc(TM) A770 Graphics", "arc"),
-            ("Intel Arc B580", "arc"),
-            ("Intel UHD Graphics", "unknown"),
-            ("GeForce GTX 1660 SUPER", "turing"),
-            ("NVIDIA TITAN RTX", "turing"),
-            ("Quadro RTX 5000", "turing"),
-            ("RTX 2050", "ampere"),
-            ("RTX A4000", "ampere"),
-            ("RTX A5000", "ampere"),
-            ("RTX A6000", "ampere"),
-            ("RTX 2000 Ada", "ada"),
-            ("NVIDIA RTX 5000 Ada Generation", "ada"),
-            (
-                "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
-                "blackwell",
-            ),
-            ("AMD Radeon RX 640", "unknown"),
-            ("Radeon RX 640 4GB", "unknown"),
-            ("Radeon RX 790", "unknown"),
-            ("Radeon RX7900XTX", "rdna3"),
-            ("AMD Radeon RX 67000", "unknown"),
-            ("AMD Radeon RX 580", "unknown"),
-            ("Microsoft Basic Display Adapter", "unknown"),
-        ] {
-            assert_eq!(architecture(Some(name)), arch, "{name}");
-        }
-        assert_eq!(architecture(None), "unknown");
-    }
-
-    #[test]
-    fn neural_rendering_receives_the_adapter_name_and_pci_vendor_even_without_a_driver_version() {
-        for (name, vendor) in [
-            (Some("NVIDIA GeForce RTX 2060"), Some(0x10de)),
-            (Some("NVIDIA GeForce RTX 3070 Laptop GPU"), Some(0x10de)),
-            (Some("NVIDIA GeForce RTX 4090 D"), Some(0x10de)),
-            (Some("NVIDIA GeForce RTX 5070 Ti"), Some(0x10de)),
-            (Some("NVIDIA GeForce GTX 1660"), Some(0x10de)),
-            (Some("AMD Radeon RX 7900 XTX"), Some(0x1002)),
-            (None, None),
-        ] {
-            let hardware = Hardware {
-                arch: architecture(name),
-                gpu: name.map(str::to_owned),
-                vendor_id: vendor,
-                vram_bytes: None,
-                display_width: None,
-                display_height: None,
-                resizable_bar: None,
-                logical_cores: 8,
-                os: "Windows".into(),
-                driver: None,
-                driver_version: None,
-                additional_adapters: vec![],
-                memory_modules: vec![],
-            };
-            let json = serde_json::to_value(hardware).unwrap();
-            assert_eq!(json["gpu"].as_str(), name);
-            assert_eq!(json["arch"], architecture(name));
-            assert_eq!(json["vendorId"].as_u64(), vendor.map(u64::from));
-        }
+    fn driver_versions_read_as_their_maker_numbers_them() {
+        // 32.0.15.7216: NVIDIA 572.16
+        let umd = (32u64 << 48) | (15 << 16) | 7216;
+        assert_eq!(driver_text(0x10de, umd), "572.16");
+        // Only a name that says nothing needs the number.
+        assert_eq!(super::series("1wtIRo5E UdiDAR", 0x10de, 0x2489), Some(30));
+        assert_eq!(super::series("1wtIRo5E UdiDAR", 0x10de, 0x2820), Some(40));
+        assert_eq!(super::series("1wtIRo5E UdiDAR", 0x10de, 0x2b85), Some(50));
+        assert_eq!(super::series("1wtIRo5E UdiDAR", 0x10de, 0x2184), None);
+        assert_eq!(super::series("1wtIRo5E UdiDAR", 0x1002, 0x2489), None);
+        assert_eq!(super::series("NVIDIA GeForce RTX 3060 Ti", 0x10de, 0x2489), None);
+        assert_eq!(driver_text(0x1002, (31u64 << 48) | (24 << 16) | 30011), "31.0.24.30011");
     }
 }

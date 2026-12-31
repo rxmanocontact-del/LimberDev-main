@@ -1,31 +1,9 @@
 [workspace]
 resolver = "3"
-# The game on a PC: `apps/game` is the library its program begins in, `apps/packtool` the tool for the files it draws with, `crates/hustler-*` are ours,
-# `crates/larp-*` the neutral parts below them.
-members = [
-    "apps/game",
-    "apps/launcher",
-    "crates/larp-gpu",
-    "crates/larp-pipeline",
-    "crates/larp-shader",
-    "apps/packtool",
-    "apps/shadermaker",
-    "crates/hustler-*",
-    "crates/larp-core",
-    "crates/larp-deflate",
-    "crates/larp-formats",
-    "crates/larp-game",
-    "crates/larp-loader",
-    "crates/larp-opus",
-    "crates/larp-pe",
-    "crates/larp-tracy",
-]
-# What ran this game before by standing in for a console. Nothing of it is compiled any more.
-exclude = [
-    "apps/larp",
-    "crates/larp-hle",
-    "crates/larp-ultrawide",
-]
+# A second engine, off by itself (docs/native-engine.md of the repository): a workspace of its own. It shares with the one above it what the player sees of
+# LimberDev whichever engine plays: the menus and their words (`limberdev-native-menu` has the usual engine's `limberdev-menu`, `limberdev-core` and `limberdev-game`).
+# `apps/game` is the library the game's program begins in, `crates/*` its parts and what makes `render.pack`.
+members = ["apps/game", "crates/*", "pack/crates/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -36,22 +14,34 @@ publish = false
 
 [workspace.dependencies]
 # Internal crates
-hustler-input = { path = "crates/hustler-input" }
-hustler-pc = { path = "crates/hustler-pc" }
-hustler-sound = { path = "crates/hustler-sound" }
-larp-core = { path = "crates/larp-core" }
-larp-pe = { path = "crates/larp-pe" }
-larp-loader = { path = "crates/larp-loader" }
-larp-formats = { path = "crates/larp-formats" }
-larp-game = { path = "crates/larp-game" }
-larp-gpu = { path = "crates/larp-gpu" }
-larp-pipeline = { path = "crates/larp-pipeline" }
-larp-shader = { path = "crates/larp-shader" }
-larp-tracy = { path = "crates/larp-tracy" }
-larp-deflate = { path = "crates/larp-deflate" }
+limberdev-native-input = { path = "crates/limberdev-native-input" }
+limberdev-native-menu = { path = "crates/limberdev-native-menu" }
+limberdev-native-online = { path = "crates/limberdev-native-online" }
+limberdev-native-pc = { path = "crates/limberdev-native-pc" }
+limberdev-native-recipes = { path = "crates/limberdev-native-recipes" }
+limberdev-native-sound = { path = "crates/limberdev-native-sound" }
+limberdev-native-core = { path = "crates/limberdev-native-core" }
+limberdev-native-pe = { path = "crates/limberdev-native-pe" }
+limberdev-native-loader = { path = "crates/limberdev-native-loader" }
+limberdev-native-formats = { path = "crates/limberdev-native-formats" }
+limberdev-native-game = { path = "crates/limberdev-native-game" }
+limberdev-native-usual = { path = "crates/limberdev-native-usual" }
+limberdev-native-grips = { path = "crates/limberdev-native-grips" }
+limberdev-native-tracy = { path = "crates/limberdev-native-tracy" }
+limberdev-native-deflate = { path = "crates/limberdev-native-deflate" }
 # BCPack, AVX2 with scalar fallback (MIT OR Apache-2.0). Verify cache parity before updating.
 fast-bcpack = "=0.2.0"
-larp-opus = { path = "crates/larp-opus" }
+limberdev-native-opus = { path = "crates/limberdev-native-opus" }
+# What makes `render.pack` (`pack/README.md`): no crate outside `pack/` depends on it, it is a program that is run.
+limberdev-native-archive = { path = "pack/crates/limberdev-native-archive" }
+limberdev-native-pack = { path = "pack/crates/limberdev-native-pack" }
+limberdev-native-shader = { path = "pack/crates/limberdev-native-shader" }
+
+# How long the steps before the game take, for the launcher: the usual engine's, too.
+limberdev-sooner = { path = "../crates/limberdev-sooner" }
+limberdev-time-left = { path = "../crates/limberdev-time-left" }
+# What the game lays out for 16:9, on a wider picture: the usual engine's, too.
+limberdev-wide = { path = "../crates/limberdev-wide" }
 
 # External crates
 anyhow = "1.0.104"
@@ -72,9 +62,9 @@ zlib-rs = { version = "0.6.8", default-features = false, features = ["std"] }
 walkdir = "2.5.1"
 # Opus decoding for the console's audio decoder (BSD-3-Clause, pure Rust).
 opus-pure = "0.2.4"
-# The `larp` binary's global allocator (MIT; Microsoft's mimalloc, built
+# The `an earlier port` binary's global allocator (MIT; Microsoft's mimalloc, built
 # from C++ source with the host compiler, no malloc override).
-mimalloc = { version = "0.1.52", default-features = false }
+mimalloc = { version = "3.7.3", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -99,17 +89,4 @@ opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"
-# Whole-program Fat LTO across crates (`larp-hle` <-> `larp-gpu` hot path).
 lto = "fat"
-
-# The development build: release code generation plus the `diagnostics`
-# feature (`cargo build --profile diag -p larp --features diagnostics`),
-# kept in its own folder so it does not evict the plain release build.
-[profile.diag]
-inherits = "release"
-
-# The profiling build: release code generation plus the `tracy` feature
-# (`cargo build --profile tracy -p larp --features tracy`), in its own
-# folder beside release and diag.
-[profile.tracy]
-inherits = "release"
